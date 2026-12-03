@@ -12,88 +12,118 @@ Works on macOS, Windows and Linux.
 
 ## Quick start
 
-### 1. Install uv (one time)
+You set this up once. It takes about ten minutes and needs an internet connection. After that,
+starting Face Finder is a double-click.
 
-[uv](https://docs.astral.sh/uv/) sets up the right Python version and everything else automatically.
-Open a terminal (see step 3 if you've never done this) and paste one line:
+### 1. Install uv
 
-- Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-- macOS / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`)
+uv is a free helper program. It fetches everything Face Finder needs, so there is nothing else to
+install. You install uv by pasting one line into a terminal, which is a window where you type
+commands.
 
-Then close that terminal window.
+**Windows**
 
-### 2. Get Face Finder
+1. Click the Start button, type `PowerShell` and press Enter. A window opens with a blinking cursor.
+2. Copy the whole line below, paste it into that window (Ctrl+V) and press Enter:
+   ```
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+3. Give it a few seconds to finish, then close the window.
 
-**Download the ZIP (easiest).** On the [GitHub page](https://github.com/Logan-Huang/Face-Finder)
-click **Code → Download ZIP**, then unzip it. On Windows, right-click the ZIP and choose
-**Extract All**. Don't run anything from inside the ZIP preview.
+**Mac**
 
-**Or use git:**
+1. Press Cmd+Space, type `Terminal` and press Return.
+2. Copy the whole line below, paste it into that window (Cmd+V) and press Return:
+   ```
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+3. Give it a few seconds to finish, then close the window.
 
-```sh
-git clone https://github.com/Logan-Huang/Face-Finder.git
+### 2. Download Face Finder
+
+1. On the [Face Finder page on GitHub](https://github.com/Logan-Huang/Face-Finder), click the green
+   **Code** button, then **Download ZIP**.
+2. Find `Face-Finder-main.zip` in your Downloads folder and unzip it:
+   - **Windows:** right-click it, choose **Extract All…**, then click **Extract**. Double-clicking
+     the ZIP only shows a preview of what's inside, and Face Finder can't start from there.
+   - **Mac:** double-click it.
+
+### 3. Open the Face Finder folder
+
+Open the unzipped `Face-Finder-main` folder. On Windows there is usually a second folder with the
+same name inside it. Open that one too.
+
+You are in the right folder when you can see a file named `pyproject.toml` and a folder named
+`facefinder`:
+
 ```
-
-### 3. Find the right folder
-
-Unzipping usually gives you a folder inside a folder with the same name:
-
-```
-Face-Finder-main            <- outer folder: this is NOT the one
-└── Face-Finder-main        <- inner folder: open this one
-    ├── pyproject.toml
+Face-Finder-main            <- the outer folder: not this one
+└── Face-Finder-main        <- the inner folder: this is the one
     ├── facefinder
-    └── Start Face Finder - Windows.bat
+    ├── pyproject.toml
+    └── Start Face Finder - Windows
 ```
 
-The right folder is the one that **directly contains `pyproject.toml` and a folder named
-`facefinder`**. If you open a folder and don't see those, open the folder inside it.
+### 4. Start Face Finder
 
-### 4. Start it
+Double-click the starter file in that folder:
 
-**Easiest: double-click the launcher** in that folder. No terminal needed.
+- **Windows:** `Start Face Finder - Windows` (the name may end in `.bat`). The first time, Windows
+  may warn that the publisher could not be verified, or say "Windows protected your PC". Click
+  **Run**, or **More info** and then **Run anyway**.
+- **Mac:** `Start Face Finder - Mac.command`. The first time, macOS may refuse to open a file that
+  was downloaded. Right-click it and choose **Open**. On newer versions of macOS, open **System
+  Settings → Privacy & Security** and click **Open Anyway** instead.
 
-- Windows: `Start Face Finder - Windows.bat`. The first time, Windows may warn that the publisher
-  could not be verified, or say "Windows protected your PC". Click **Run**, or **More info** and
-  then **Run anyway**.
-- macOS: `Start Face Finder - Mac.command`. The first time, macOS may refuse to open a downloaded
-  file. Right-click it and choose **Open**; on newer versions of macOS, open **System Settings →
-  Privacy & Security** and click **Open Anyway** instead.
+A window full of text appears, and after a moment Face Finder opens in your web browser. The first
+start takes a minute or two while it downloads what it needs. After that it takes seconds.
 
-If either prompt gets in the way, the terminal command below does the same thing.
+- Leave the text window open while you use Face Finder. Closing it stops Face Finder.
+- The page's address is `http://127.0.0.1:8765`. That address means "this computer": it is not a
+  website, and your photos stay on your computer.
+- Next time, come straight to this step and double-click the starter file again.
 
-A terminal window appears and a browser tab opens at `http://127.0.0.1:8765`. The first run
-installs dependencies and downloads the models, so it takes a minute. After that it starts in
-seconds. Keep the terminal window open while you use Face Finder; close it to stop.
+### If it doesn't start
 
-**Or use the terminal.** Open a terminal inside that folder, then run:
+- **It says it can't find its files.** It was started from inside the ZIP preview. Go back to
+  step 2, use **Extract All**, and start it from the unzipped folder.
+- **It says uv isn't installed.** Do step 1, then double-click the starter file again.
+- **The Windows or macOS warning won't let it run.** Start it from a terminal instead, as described
+  below.
 
-```sh
-uv run facefinder web
-```
+### Starting it from a terminal instead
 
-- Windows: in File Explorer, open the folder, click the address bar, type `powershell` and press
-  Enter. (Or right-click empty space in the folder and choose **Open in Terminal**.)
-- macOS: right-click the folder in Finder, then **Services → New Terminal at Folder**. Or type `cd `
-  (with a space) in Terminal and drag the folder onto the window, then press Return.
+This does the same thing as the starter file.
 
-### It didn't work?
+1. Open a terminal in the Face Finder folder from step 3:
+   - **Windows:** open the folder in File Explorer, click the address bar at the top, type
+     `powershell` and press Enter.
+   - **Mac:** right-click the folder in Finder and choose **Services → New Terminal at Folder**.
+2. Type this and press Enter:
+   ```
+   uv run facefinder web
+   ```
 
-If you see this, your terminal is in the wrong folder (usually the outer one):
+If it answers with the error below, the terminal is in the wrong folder, usually the outer
+`Face-Finder-main`. Close it and open one in the inner folder, the one with `pyproject.toml`.
 
 ```
 error: Failed to spawn: `facefinder`
   Caused by: No such file or directory (os error 2)
 ```
 
-On Windows the second line may say `program not found`. Fix: open the folder inside, check that you
-can see `pyproject.toml`, and open a new terminal there. If the launcher says it can't find its
-files, it was started from inside the ZIP. Extract the ZIP first.
+(On Windows the second line may read `program not found`.)
 
 <details>
-<summary>Without uv (plain Python 3.10+)</summary>
+<summary>For developers: git, or plain Python without uv</summary>
 
-Run these in the same folder as `pyproject.toml`:
+```sh
+git clone https://github.com/Logan-Huang/Face-Finder.git
+cd Face-Finder
+uv run facefinder web
+```
+
+Without uv (Python 3.10+), run these in the folder with `pyproject.toml`:
 
 ```sh
 python3 -m venv .venv
@@ -105,39 +135,45 @@ facefinder web
 
 ## Use it in the browser (drag and drop)
 
-The page is served by a program running on your computer and is only reachable from your computer.
-"Uploading" a photo there just hands it to that local program.
+Face Finder shows up as a page in your web browser, but nothing goes onto the internet. The page
+only talks to the program running on your computer, and "uploading" a photo just hands it to that
+program. The page walks you through three steps.
 
-1. **Who are you looking for?** Name the person and drop 1–5 clear photos of them (see tips
-   below). To look for several people at once, click **+ Add another person** for each one. If an
-   example photo has more than one face, tap the right person's face. Group photos are fine, and the
-   same photo can be an example for several people, with a different face picked for each.
-2. **Which photos should I search?** Drop folders, photos or `.zip` files, or click **Choose a
-   folder**. Sub-folders are included. JPEG, PNG, HEIC, WebP, TIFF and camera RAW files (CR2, CR3,
-   NEF, ARW, DNG and more) all work. Zips are opened right in your browser, so there's no need to
-   unzip them first. While a big folder is being read, a running count shows how far it has got.
-   Everything you add is listed under **Photos that will be searched** and stays selected until
-   you remove it, so you can add people or search again without choosing it again. (Browsers
-   don't tell a page where a folder is on your disk, so the list shows its name and how many
-   photos and sub-folders it holds rather than the full path.)
-3. Click **Find this person** (or **Find these people**). A progress bar shows how many photos have
-   been checked, the photo being checked right now, a strip of photos as they go by and roughly
-   how long is left; the browser tab's title shows the percentage too. Results come in as each
-   photo is checked. Every face in a photo is checked, so group shots work. Each person gets their
-   own tab and colour, and a photo with two of them shows up in both tabs.
-4. Look through the matches. Click a photo to see it larger, with each face outlined. Use the
-   **Looser ↔ Stricter** slider to adjust the cut-off without searching again, and the **×** on a
-   photo that isn't the person to leave it out.
-5. Collect the matching photos with **Download … (.zip)**, or in Chrome and Edge, **Save … to a
-   folder**, which writes them straight into a folder you pick (best for thousands of matches).
-   When you search for several people, each one gets their own folder.
+1. **Who are you looking for?** Type the person's name and add 1–5 clear photos of them. Drag the
+   photos onto the box, or click **Choose photos**, or click **Choose a folder** to add a folder of
+   their photos (up to 20).
+   - Looking for several people? Click **+ Add another person** for each one.
+   - If a photo shows more than one face, click the face that is the person. Group photos are fine,
+     and one photo can be an example for several people, with a different face picked for each.
+   - The tips further down explain which photos work best.
+2. **Which photos should I search?** Drag in folders, photos or `.zip` files, or click **Choose a
+   folder**.
+   - Sub-folders are included, and zips don't need unzipping.
+   - JPEG, PNG, HEIC, WebP, TIFF and camera RAW files (CR2, CR3, NEF, ARW, DNG and more) all work.
+   - A big folder takes a moment to read. A running count shows how far it has got.
+   - What you add is listed under **Photos that will be searched** and stays there until you
+     remove it. The list shows each folder's name and how many photos it holds. It can't show
+     where the folder is on your disk, because browsers keep that from web pages.
+3. **Search.** Click the green **Find** button. A progress bar shows how many photos have been
+   checked, which photo is being checked now and roughly how long is left. Matches appear as they
+   are found. You can keep using your computer in the meantime. Just leave the tab open.
+
+When the search is done:
+
+- **Look closer.** Click a photo to see it larger, with each face outlined.
+- **Leave out wrong ones.** Click the **×** on a photo that isn't the person.
+- **Adjust the slider.** If other people are showing up, move it toward **Stricter**. If photos
+  you expected are missing, move it toward **Looser**. Neither needs a new search.
+- **Get the photos.** Click **Download … (.zip)**. In Chrome and Edge you can also click **Save …
+  to a folder**, which copies them straight into a folder you pick and is the better choice for
+  thousands of matches. If you searched for several people, each one gets their own folder.
 
 **Searching again is quick.** While Face Finder stays open it remembers the faces it found in each
 photo (in memory only, never on disk). Add another person, another example photo or another
-folder and click **Search again**: only photos it hasn't seen before are read. The same goes for a
-search you stopped part-way, which carries on from where it stopped.
+folder and click **Search again**: only photos it hasn't seen before are read. A search you
+stopped part-way carries on from where it stopped.
 
-Press `Ctrl+C` in the terminal to stop it.
+To stop Face Finder, close the text window it started in.
 
 ## Use it from the terminal
 

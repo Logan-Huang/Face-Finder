@@ -227,7 +227,7 @@
   <div class="steps">
     <section class="panel">
       <h2><span class="badge" id="badge1" aria-hidden="true">1</span><span><span class="sr">Step 1: </span>Who are you looking for?</span></h2>
-      <p class="hint">Add 1–5 clear photos of each person. You can look for several people at once.</p>
+      <p class="hint">Add 1–5 clear photos of each person, or a folder of them. You can look for several people at once.</p>
       <div id="people"></div>
       <button type="button" id="addPerson" class="add-person">+ Add another person</button>
       <details class="tips">
@@ -340,7 +340,7 @@ const FRAME_ASPECT = 4 / 3;
 const CONCURRENCY = 2;
 const PAGE = 200; // result cards shown at a time
 const REMEMBER_CHUNK = 500; // photos asked about at once when checking what's already known
-const MAX_EXAMPLES = 20; // more than this dropped on a person is almost surely a folder meant for step 2
+const MAX_EXAMPLES = 20; // more than this given for one person is almost surely a folder meant for step 2
 
 const state = {
   threshold: 0.4, defaultThreshold: 0.4, people: [], photos: [], sources: [], results: [], searched: [], page: [],
@@ -421,6 +421,26 @@ async function* walkHandle(dir, prefix) {
     if (child.name.startsWith(".")) continue;
     if (child.kind === "directory") yield* walkHandle(child, prefix + child.name + "/");
     else yield { name: prefix + child.name, get: () => child.getFile() };
+  }
+}
+
+// Ask for a folder. Resolves to it as a group, or to null when nothing was chosen or when the
+// browser's plain chooser was opened instead: that one answers later, through `plainInput`.
+// `id` lets the browser reopen each chooser where it was last used.
+const plainFolderChooser = () => !window.showDirectoryPicker || state.noPicker;
+async function pickFolder(id, plainInput, onProblem) {
+  if (plainFolderChooser()) {
+    plainInput.click();
+    return null;
+  }
+  try {
+    const dir = await window.showDirectoryPicker({ id, mode: "read" });
+    return { kind: "folder", name: dir.name, found: walkHandle(dir, dir.name + "/") };
+  } catch (err) {
+    if (err.name === "AbortError") return null; // closed without choosing
+    state.noPicker = true; // not possible here: use the plain chooser from now on
+    onProblem("That couldn't be opened. Click “Choose a folder” again, or drag the folder in instead.");
+    return null;
   }
 }
 
@@ -542,8 +562,12 @@ function personCard(person) {
     </div>
     <div class="drop">
       <strong>Drop photos of <span class="who"></span> here</strong>
-      <div class="row"><button type="button" class="choose">Choose photos</button></div>
-      <input type="file" multiple>
+      <div class="row">
+        <button type="button" class="choose">Choose photos</button>
+        <button type="button" class="choose-folder">Choose a folder</button>
+      </div>
+      <input type="file" class="photo-input" multiple>
+      <input type="file" class="folder-input" webkitdirectory multiple>
     </div>
     <div class="refs"></div>
     <div class="status" role="status"></div>
@@ -563,10 +587,16 @@ function personCard(person) {
     namesChanged();
   });
   person.ui.remove.onclick = () => removePerson(person);
-  const input = q("input[type=file]");
+  const input = q(".photo-input"), folderInput = q(".folder-input");
   input.accept = ACCEPT;
   q(".choose").onclick = () => input.click();
-  input.addEventListener("change", () => { addReferences(person, inputGroups(input)); input.value = ""; });
+  q(".choose-folder").onclick = async () => {
+    const folder = await pickFolder("face-finder-person", folderInput, (problem) => { person.ui.errors.textContent = problem; });
+    if (folder) addReferences(person, [folder]);
+  };
+  for (const chooser of [input, folderInput]) {
+    chooser.addEventListener("change", () => { addReferences(person, inputGroups(chooser)); chooser.value = ""; });
+  }
   wireDrop(el, (groups) => addReferences(person, groups));
   person.el = el;
   return el;
@@ -602,7 +632,7 @@ async function addReferences(person, groups) {
       }
     }
     if (found.length > MAX_EXAMPLES) {
-      errors.textContent = `That's more than ${MAX_EXAMPLES} photos. Examples work best as 1–5 clear photos of ${person.name}. To search a whole folder, add it in step 2.`;
+      errors.textContent = `That's more than ${MAX_EXAMPLES} photos. Examples work best as a few clear photos of ${person.name}, so pick up to ${MAX_EXAMPLES} of them. A folder to search goes in step 2.`;
       return;
     }
     const items = await Promise.all(found.map(async (f) => fileItem(await f.get(), f.name)));
@@ -729,24 +759,14 @@ wireDrop($("photosPanel"), addPhotos);
 $("choosePhotos").onclick = () => $("photoInput").click();
 $("photoInput").addEventListener("change", (e) => { addPhotos(inputGroups(e.target)); e.target.value = ""; });
 $("chooseFolder").onclick = async () => {
-  if (window.showDirectoryPicker && !state.noPicker) {
-    let dir;
-    try {
-      dir = await window.showDirectoryPicker({ id: "face-finder-search", mode: "read" });
-    } catch (err) {
-      if (err.name === "AbortError") return; // closed without choosing
-      state.noPicker = true; // not possible here: use the browser's plain folder chooser from now on
-      $("photoNote").textContent = "That couldn't be opened. Click “Choose a folder” again, or drag the folder onto this box.";
-      return;
-    }
-    addPhotos([{ kind: "folder", name: dir.name, found: walkHandle(dir, dir.name + "/") }]);
-    return;
+  if (plainFolderChooser()) {
+    // The browser lists the whole folder before telling the page anything, which takes a while for a big one.
+    waitingText = "Waiting for your browser to hand over the folder. A big one can take a minute, "
+      + "and the browser may ask to “upload” it: that only passes the photos to Face Finder on this computer.";
+    drawReading();
   }
-  // The browser lists the whole folder before telling the page anything, which takes a while for a big one.
-  waitingText = "Waiting for your browser to hand over the folder. A big one can take a minute, "
-    + "and the browser may ask to “upload” it: that only passes the photos to Face Finder on this computer.";
-  drawReading();
-  $("folderInput").click();
+  const folder = await pickFolder("face-finder-search", $("folderInput"), (problem) => { $("photoNote").textContent = problem; });
+  if (folder) addPhotos([folder]);
 };
 $("folderInput").addEventListener("change", (e) => { addPhotos(inputGroups(e.target)); e.target.value = ""; });
 for (const type of ["change", "cancel"]) {
