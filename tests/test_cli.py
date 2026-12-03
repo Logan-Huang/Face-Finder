@@ -180,3 +180,16 @@ def test_ctrl_c_stops_cleanly(tmp_path, capsys, monkeypatch):
     err = capsys.readouterr().err
     assert "Stopped after 1 of 3 photos." in err and "--resume" in err
     assert len(_rows(tmp_path / "out.csv")) == 1
+
+
+def test_raw_photos_in_a_zip_and_as_reference_are_recognised_by_name(tmp_path, capsys, fake_rawpy):
+    fake = fake_rawpy(preview=None, developed=(24, 32), color=(255, 0, 0))  # every RAW develops to a red picture
+    z = tmp_path / "shoot.zip"
+    _make_zip(z, {"day1/IMG_1.CR2": b"raw bytes", "day1/IMG_2.jpg": _jpeg("lime"), "notes.xmp": b"x"})
+    (tmp_path / "ref.CR2").write_bytes(b"raw bytes")
+    assert cli.main(["find", "--ref", str(tmp_path / "ref.CR2"), str(z)]) == 0
+    out = capsys.readouterr()
+    assert f"{z}/day1/IMG_1.CR2" in out.out and "IMG_2" not in out.out
+    assert "1 of 2 photo(s)" in out.err
+    assert len(fake.opened) == 2  # the reference, and the zip member (read from memory, so a stream)
+    assert isinstance(fake.opened[0], str) and not isinstance(fake.opened[1], str)

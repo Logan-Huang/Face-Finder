@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Launchers: Windows needs CRLF, macOS needs LF and the executable bit
+*.bat text eol=crlf
+*.command text eol=lf

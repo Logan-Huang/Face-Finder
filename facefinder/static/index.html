@@ -7,15 +7,16 @@
 <link rel="icon" href="data:,">
 <style>
   :root {
-    --bg: #f6f6f3; --surface: #ffffff; --surface-2: #efefeb; --text: #1d1d1b; --muted: #6b6b66;
-    --border: #dcdcd6; --accent: #1f7a4d; --accent-soft: #e3f1e9; --other: #ffffffcc; --danger: #b3261e;
-    --radius: 12px;
+    --bg: #f6f6f3; --surface: #ffffff; --surface-2: #efefeb; --text: #1d1d1b; --muted: #63635e;
+    --border: #dcdcd6; --accent: #1f7a4d; --accent-soft: #e3f1e9; --on-accent: #ffffff; --other: #ffffffcc;
+    --danger: #b3261e; --radius: 12px; --pin: 0px;
     --p0: #1f9d55; --p1: #2f6fdb; --p2: #a43fd0; --p3: #d9730d; --p4: #d23c77; --p5: #0e8fa0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #141413; --surface: #1e1e1c; --surface-2: #2a2a27; --text: #ececea; --muted: #9b9b95;
-      --border: #383834; --accent: #4cc38a; --accent-soft: #1b3226; --other: #ffffffaa; --danger: #f2b8b5;
+      --bg: #141413; --surface: #1e1e1c; --surface-2: #2a2a27; --text: #ececea; --muted: #a2a29c;
+      --border: #383834; --accent: #4cc38a; --accent-soft: #1b3226; --on-accent: #0d1f16; --other: #ffffffaa;
+      --danger: #f2b8b5;
       --p0: #4cc38a; --p1: #6d9eff; --p2: #c88bf0; --p3: #f5a54a; --p4: #f27aa8; --p5: #4cc9d9;
     }
   }
@@ -27,39 +28,54 @@
   main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; margin-bottom: 24px; }
   h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; }
-  h2 { font-size: 17px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 6px; display: flex; align-items: center; gap: 10px; }
+  h3 { font-size: 13px; margin: 18px 0 6px; }
+  p { margin: 0; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .private { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
-  .private::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .private::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+
+  /* The three steps. A step's number turns into a tick once that step is done. */
   .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
   .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .badge {
+    flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 14px; font-weight: 700; background: var(--surface-2); color: var(--muted);
+  }
+  .badge.done { background: var(--accent); color: var(--on-accent); }
   .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 8px; white-space: pre-line; }
+  .errors { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-line; }
+  .note:empty, .errors:empty, .status:empty { display: none; }
+  .status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-top: 10px; }
+
+  button {
+    font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.big { padding: 11px 24px; font-size: 16px; }
+  button.quiet { background: none; border-color: transparent; color: var(--muted); font-size: 13px; padding: 4px 6px; }
+  button.quiet:hover:not(:disabled) { border-color: transparent; color: var(--text); text-decoration: underline; }
+  input[type=file] { display: none; }
+
   .drop {
     border: 2px dashed var(--border); border-radius: 10px; padding: 22px 14px; text-align: center;
     color: var(--muted); transition: border-color .15s, background .15s;
   }
-  .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .over .drop { border-color: var(--accent); background: var(--accent-soft); }
   .drop strong { color: var(--text); }
   .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
-  button, .btn {
-    font: inherit; font-size: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
-    padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  .spinner {
+    flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--border);
+    border-top-color: var(--accent); animation: spin .8s linear infinite;
   }
-  button:hover:not(:disabled), .btn:hover { border-color: var(--muted); }
-  button:disabled { opacity: .45; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 10px 22px; font-size: 15px; }
-  @media (prefers-color-scheme: dark) { button.primary { color: #0d1f16; } }
-  input[type=file] { display: none; }
-  .refs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-  .ref { width: 112px; position: relative; }
-  .ref.multi { width: 232px; }
-  .ref .note { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
-  .ref.multi .box { cursor: pointer; }
-  .ref .note.ask { color: var(--text); font-weight: 600; }
-  .ref .box:not(.hit) { border-style: dashed; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .chip { padding: 0; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 2px solid transparent; background: none; }
-  .chip img { width: 100%; height: 100%; display: block; }
-  .chip[aria-pressed=true] { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Step 1: people and their example photos */
   .person { border: 1px solid var(--border); border-left: 4px solid var(--pc); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
   .person-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
   .person-name {
@@ -68,33 +84,95 @@
   }
   .person-name:hover, .person-name:focus { border-color: var(--border); background: var(--surface); outline: none; }
   .person .drop { padding: 14px; }
-  .linkish { background: none; border: none; color: var(--muted); font-size: 13px; padding: 4px 6px; }
-  .linkish:hover { color: var(--danger); }
+  .remove-person:hover:not(:disabled) { color: var(--danger); }
   .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--pc); flex: none; display: inline-block; }
-  .tabs .dot { margin-right: 6px; }
   .add-person { width: 100%; }
-  .ref .remove {
-    position: absolute; top: 4px; right: 4px; z-index: 2; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  .refs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+  .refs:empty { display: none; }
+  .ref { width: 112px; position: relative; }
+  .ref.multi { width: 232px; }
+  .ref .frame { border-radius: 8px; overflow: hidden; }
+  .ref .pick { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+  .ref .pick.ask { color: var(--text); font-weight: 600; }
+  .ref.multi .box { cursor: pointer; }
+  .ref .box:not(.hit) { border-style: dashed; }
+  .round {
+    position: absolute; top: 4px; right: 4px; z-index: 2; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
     font-size: 13px; line-height: 1; background: #000a; color: #fff; border: none;
   }
-  .status { font-size: 13px; color: var(--muted); margin-top: 10px; min-height: 1.5em; }
-  .status.alert { color: var(--danger); }
-  .errors { color: var(--danger); font-size: 13px; margin-top: 8px; white-space: pre-line; }
-  .go { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 24px 0 8px; }
-  .progress { flex: 1 1 240px; height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; visibility: hidden; }
-  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { padding: 0; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; border: 2px solid transparent; background: none; }
+  .chip img { width: 100%; height: 100%; display: block; }
+  .chip[aria-pressed=true] { border-color: var(--pc); box-shadow: 0 0 0 2px var(--pc); }
+  .tips { margin-top: 14px; font-size: 13px; color: var(--muted); }
+  .tips summary { cursor: pointer; width: fit-content; }
+  .tips ul { margin: 8px 0 0; padding-left: 18px; }
+  .tips li + li { margin-top: 4px; }
+
+  /* Step 2: what will be searched */
+  .sources { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 10px; }
+  .source { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; }
+  .source + .source { border-top: 1px solid var(--border); }
+  .source svg { flex: none; width: 20px; height: 20px; fill: var(--accent); }
+  .source-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .source-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .source-meta { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .sources-foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 8px 0 0; }
+  .sources-foot .hint { flex: 1 1 260px; margin: 0; }
+  .sources-foot button { margin-left: auto; }
+
+  /* Step 3: the search itself */
+  .search { margin-top: 16px; }
+  .search-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+  .search-text { flex: 1 1 320px; min-width: 0; }
+  .search-line { font-size: 16px; }
+  .search-line.alert { color: var(--danger); }
+  .search .hint { margin: 2px 0 0; }
+  .run { margin-top: 16px; }
+  .bar { height: 14px; border-radius: 7px; background: var(--surface-2); overflow: hidden; }
+  .bar > div { height: 100%; width: 0; border-radius: 7px; background: var(--accent); transition: width .3s; }
+  .run-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  .run-row strong { font-weight: 600; }
+  .now { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); min-width: 0; }
+  .now span:not(.spinner) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .now-name { color: var(--text); flex: none; max-width: 60%; }
+  /* A contact strip of photos as they are checked: the newest slides in on the left. */
+  .strip { display: flex; gap: 6px; margin-top: 10px; height: 60px; overflow: hidden; }
+  .strip:empty { display: none; }
+  .strip img { flex: none; width: 80px; height: 60px; object-fit: cover; border-radius: 6px; border: 3px solid transparent; background: var(--surface-2); }
+  .strip img.hit { border-color: var(--accent); }
+  .pin {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20; background: var(--surface);
+    border-bottom: 1px solid var(--border); box-shadow: 0 2px 10px #0002;
+  }
+  .pin .bar { height: 4px; border-radius: 0; }
+  .pin .bar > div { border-radius: 0; }
+  .pin-row { max-width: 1120px; margin: 0 auto; padding: 6px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .pin-row .quiet { color: var(--text); text-align: left; font-variant-numeric: tabular-nums; }
+
+  /* Results */
   .results { margin-top: 24px; }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .results-head { background: var(--bg); margin: 0 -4px; padding: 8px 4px 10px; } /* a little wider than the cards it covers */
+  @media (min-width: 900px) and (min-height: 600px) { .results-head { position: sticky; top: var(--pin); z-index: 5; } }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tabs .dot { margin-right: 6px; }
   .tabs button[aria-pressed=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .tune { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; justify-content: space-between; margin-top: 10px; }
+  .tab-note { color: var(--muted); font-size: 13px; flex: 1 1 320px; }
   .strict { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
   .strict input { width: 160px; accent-color: var(--accent); }
   .strict output { font-variant-numeric: tabular-nums; color: var(--text); min-width: 3ch; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; margin-top: 6px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 0; }
   .card.match { border-color: var(--pc, var(--accent)); box-shadow: 0 0 0 1px var(--pc, var(--accent)); }
+  .card.left { border-style: dashed; }
+  .card.left .pic { opacity: .35; }
   .frame { position: relative; aspect-ratio: 4 / 3; background: var(--surface-2); }
-  .ref .frame { border-radius: 8px; overflow: hidden; }
+  .frame.unread { display: grid; place-items: center; padding: 14px; text-align: center; font-size: 13px; color: var(--muted); }
+  .zoom { position: absolute; inset: 0; z-index: 1; padding: 0; border: none; border-radius: 0; background: none; cursor: zoom-in; }
+  .zoom:focus-visible { outline-offset: -3px; }
   .pic { position: absolute; }
   .pic img { display: block; width: 100%; height: 100%; }
   .box { position: absolute; border: 2px solid var(--other); border-radius: 3px; box-shadow: 0 0 0 1px #0006; }
@@ -107,13 +185,39 @@
   .card .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
   .card .score { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
   .card.match .score { color: var(--pc, var(--accent)); }
-  .empty { color: var(--muted); padding: 24px 0; }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .empty { color: var(--muted); padding: 24px 0; max-width: 60ch; }
   .more { text-align: center; margin-top: 20px; }
+
+  /* A closer look at one photo */
+  .viewer {
+    width: min(96vw, 1180px); max-height: 96vh; padding: 0; overflow: hidden; color: var(--text);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .viewer::backdrop { background: #000a; }
+  .viewer-top, .viewer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 14px; }
+  .viewer-title { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .viewer-title span, .viewer-foot { color: var(--muted); font-size: 13px; }
+  .viewer-stage { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px; background: var(--surface-2); }
+  .viewer-pic { position: relative; flex: none; margin: 0 auto; }
+  .viewer-pic img { display: block; width: 100%; height: 100%; }
+  .viewer-pic .box.hit[data-name]::after { font-size: 12px; line-height: 18px; }
+  .viewer-nav { flex: none; width: 40px; height: 64px; padding: 0; font-size: 22px; }
   [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner { animation-duration: 2.4s; }
+    .bar > div, .drop { transition: none; }
+  }
 </style>
 </head>
 <body>
+<div class="pin" id="pin" hidden>
+  <div class="bar"><div id="pinFill"></div></div>
+  <div class="pin-row">
+    <button type="button" class="quiet" id="pinText" title="Back to the search"></button>
+    <button type="button" id="pinStop">Stop</button>
+  </div>
+</div>
+
 <main>
   <header>
     <h1>Face Finder</h1>
@@ -122,119 +226,222 @@
 
   <div class="steps">
     <section class="panel">
-      <h2>1. Who are you looking for?</h2>
-      <p class="hint">Add 1–5 clear photos of each person. Different angles and lighting help. You can look for several people at once.</p>
+      <h2><span class="badge" id="badge1" aria-hidden="true">1</span><span><span class="sr">Step 1: </span>Who are you looking for?</span></h2>
+      <p class="hint">Add 1–5 clear photos of each person. You can look for several people at once.</p>
       <div id="people"></div>
-      <button id="addPerson" class="add-person">+ Add another person</button>
+      <button type="button" id="addPerson" class="add-person">+ Add another person</button>
+      <details class="tips">
+        <summary>Tips for good results</summary>
+        <ul>
+          <li>One clear photo works. A few from different angles and lighting find more.</li>
+          <li>Pick photos that look like the person in the photos you're searching: recent ones for children, with and without glasses.</li>
+          <li>Group photos are fine. Check that the right face is picked.</li>
+          <li>Missing some photos? Add one of the missed ones as another example. Getting other people? Slide toward Stricter once the search is done.</li>
+        </ul>
+      </details>
     </section>
 
-    <section class="panel">
-      <h2>2. Which photos should I search?</h2>
-      <p class="hint">Drop photos, whole folders or .zip files. JPEG, PNG, HEIC and more.</p>
-      <div class="drop" id="photoDrop">
-        <strong>Drop photos, folders or .zip files here</strong>
+    <section class="panel" id="photosPanel">
+      <h2><span class="badge" id="badge2" aria-hidden="true">2</span><span><span class="sr">Step 2: </span>Which photos should I search?</span></h2>
+      <p class="hint">Add folders, photos or .zip files. Sub-folders are included. JPEG, PNG, HEIC and camera RAW files (CR2, NEF and others) all work.</p>
+      <div class="drop">
+        <strong>Drop folders, photos or .zip files here</strong>
         <div class="row">
-          <label class="btn" for="photoInput">Choose photos</label>
-          <label class="btn" for="folderInput">Choose a folder</label>
-          <button id="clearPhotos" hidden>Clear</button>
+          <button type="button" id="chooseFolder">Choose a folder</button>
+          <button type="button" id="choosePhotos">Choose photos or a .zip</button>
         </div>
-        <input id="photoInput" type="file" accept="image/*,.heic,.heif,.zip,application/zip" multiple>
+        <input id="photoInput" type="file" multiple>
         <input id="folderInput" type="file" webkitdirectory multiple>
       </div>
-      <div class="status" id="photoStatus"></div>
-      <div class="errors" id="photoErrors"></div>
+      <div class="status" id="reading" role="status" hidden><span class="spinner"></span><span id="readingText"></span></div>
+      <div id="selected" hidden>
+        <h3>Photos that will be searched</h3>
+        <ul class="sources" id="sources"></ul>
+        <div class="sources-foot">
+          <p class="hint" id="sourcesFoot"></p>
+          <button type="button" class="quiet" id="clearPhotos">Remove all</button>
+        </div>
+      </div>
+      <p class="note" id="photoNote"></p>
+      <p class="errors" id="photoErrors"></p>
     </section>
   </div>
 
-  <div class="go">
-    <button class="primary" id="scanBtn" disabled>Find this person</button>
-    <div class="progress" id="progress"><div></div></div>
-    <span class="status" id="scanStatus"></span>
-  </div>
+  <section class="panel search" id="search">
+    <div class="search-head">
+      <div class="search-text">
+        <h2><span class="badge" id="badge3" aria-hidden="true">3</span><span><span class="sr">Step 3: </span>Search</span></h2>
+        <p class="search-line" id="searchLine" role="status"></p>
+        <p class="hint" id="searchHint"></p>
+      </div>
+      <button type="button" class="primary big" id="scanBtn" disabled>Find this person</button>
+    </div>
+    <div class="run" id="run" hidden>
+      <div class="bar" id="bar" role="progressbar" aria-label="Photos checked" aria-valuemin="0" aria-valuemax="100"><div id="barFill"></div></div>
+      <div class="run-row"><strong id="runCount"></strong><span id="runTime"></span></div>
+      <div class="now"><span class="spinner"></span><span>Checking now:</span><span class="now-name" id="nowName"></span><span id="nowPath"></span></div>
+      <div class="strip" id="strip" aria-hidden="true"></div>
+      <p class="hint" id="runNote"></p>
+    </div>
+  </section>
 
   <section class="results" id="results" hidden>
-    <div class="toolbar">
-      <div class="tabs" id="tabs"></div>
-      <div class="strict">
-        <span>Looser</span>
-        <input type="range" id="threshold" min="0.20" max="0.60" step="0.01">
-        <span>Stricter</span>
-        <output id="thresholdOut"></output>
+    <h2 class="sr">Results</h2>
+    <div class="results-head">
+      <div class="toolbar">
+        <div class="tabs" id="tabs"></div>
+        <div class="actions">
+          <button type="button" id="saveBtn" hidden>Save to a folder…</button>
+          <button type="button" id="downloadBtn">Download matches (.zip)</button>
+        </div>
       </div>
-      <div class="actions">
-        <button id="saveBtn" hidden>Save matches to a folder…</button>
-        <button id="downloadBtn">Download matches (.zip)</button>
+      <div class="tune">
+        <p class="tab-note" id="tabNote"></p>
+        <div class="strict">
+          <label class="sr" for="threshold">How alike a face must be to count as a match</label>
+          <span>Looser</span>
+          <input type="range" id="threshold" min="0.20" max="0.60" step="0.01">
+          <span>Stricter</span>
+          <output id="thresholdOut" title="How alike a face must be to count as a match (0 to 1)"></output>
+          <button type="button" class="quiet" id="thresholdReset" hidden>Reset</button>
+        </div>
       </div>
+      <p class="status" id="exportStatus" role="status"></p>
     </div>
     <div class="grid" id="grid"></div>
-    <div class="empty" id="empty" hidden>Nothing here.</div>
-    <div class="more"><button id="moreBtn" hidden></button></div>
+    <p class="empty" id="empty" hidden></p>
+    <div class="more"><button type="button" id="moreBtn" hidden></button></div>
   </section>
 </main>
 
+<dialog class="viewer" id="viewer" aria-labelledby="viewerName">
+  <div class="viewer-top">
+    <div class="viewer-title"><strong id="viewerName"></strong><span id="viewerPath"></span></div>
+    <button type="button" id="viewerClose">Close</button>
+  </div>
+  <div class="viewer-stage">
+    <button type="button" class="viewer-nav" id="viewerPrev" aria-label="Previous photo">‹</button>
+    <div class="viewer-pic" id="viewerPic"></div>
+    <button type="button" class="viewer-nav" id="viewerNext" aria-label="Next photo">›</button>
+  </div>
+  <div class="viewer-foot">
+    <span id="viewerInfo"></span>
+    <button type="button" id="viewerLeave" hidden></button>
+  </div>
+</dialog>
+
 <script>
-const IMAGE_RE = /\.(jpe?g|png|webp|bmp|tiff?|heic|heif)$/i;
+// Kept in step with IMAGE_EXTENSIONS in engine.py (a test checks).
+const PHOTO_TYPES = "jpg jpeg png webp bmp tif tiff heic heif cr2 cr3 crw nef nrw arw sr2 srf dng raf orf rw2 pef srw".split(" ");
+const IMAGE_RE = new RegExp(`\\.(${PHOTO_TYPES.join("|")})$`, "i");
 const ZIP_RE = /\.zip$/i;
+const ACCEPT = "image/*," + PHOTO_TYPES.map((type) => "." + type).join(",");
 const FRAME_ASPECT = 4 / 3;
 const CONCURRENCY = 2;
 const PAGE = 200; // result cards shown at a time
+const REMEMBER_CHUNK = 500; // photos asked about at once when checking what's already known
+const MAX_EXAMPLES = 20; // more than this dropped on a person is almost surely a folder meant for step 2
 
 const state = {
-  threshold: 0.4, people: [], photos: [], results: [], searched: [],
-  filter: "p0", scanning: false, stale: false, saving: false, limit: PAGE,
+  threshold: 0.4, defaultThreshold: 0.4, people: [], photos: [], sources: [], results: [], searched: [], page: [],
+  filter: "p0", limit: PAGE, counts: {}, reading: 0, noPicker: false,
+  scanning: false, stopping: false, stale: false, saving: false, outcome: null,
 };
 const $ = (id) => document.getElementById(id);
-
-fetch("/api/config").then((r) => r.json()).then((c) => { state.threshold = c.threshold; syncThreshold(); });
-
-// ---------- collecting files ----------
-
-// Every photo is an item { name, size, modified, open() -> Blob }; zipped photos are only unpacked when opened.
-const fileItem = (file, name) => ({ name, size: file.size, modified: file.lastModified, file, open: async () => file });
+const make = (tag, className, text) => {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+};
+const fmt = (n) => n.toLocaleString();
+const plural = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
+const baseName = (name) => name.split("/").pop();
+const dirName = (name) => name.split("/").slice(0, -1).join("/");
 const isHidden = (name) => name.split("/").some((part) => part.startsWith("."));
-const fromInput = (input) => [...input.files].map((file) => fileItem(file, file.webkitRelativePath || file.name));
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const listNames = (names) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-function skippedNote(names) {
-  if (!names.length) return "";
-  const shown = names.slice(0, 3).map((n) => n.split("/").pop()).join(", ");
-  return `Skipped ${plural(names.length, "file")} that ${names.length === 1 ? "isn't a photo" : "aren't photos"}: ${shown}${names.length > 3 ? ", …" : ""}`;
+fetch("/api/config").then((r) => r.json()).then((c) => {
+  state.threshold = state.defaultThreshold = c.threshold;
+  syncThreshold();
+});
+
+// ---------- reading what was dropped or chosen ----------
+// However photos arrive, they come as groups { kind: "folder" | "loose", name, found }, where `found`
+// lists files as { name: "Trip/Day 1/IMG_1.jpg", get() -> File }. Folders are walked as they are
+// read rather than up front, so a running count can be shown for a big one.
+
+// A photo to search or learn from. Its key tells two versions of a file apart; zipped photos are
+// only unpacked when opened.
+const photoKey = (name, size, modified) => `${name}|${size}|${modified}`;
+const fileItem = (file, name) => ({ name, key: photoKey(name, file.size, file.lastModified), file, open: async () => file });
+
+function inputGroups(input) {
+  const groups = new Map();
+  for (const file of input.files) {
+    const path = file.webkitRelativePath || file.name;
+    const top = file.webkitRelativePath ? path.split("/")[0] : "";
+    if (!groups.has(top)) groups.set(top, { kind: top ? "folder" : "loose", name: top, found: [] });
+    groups.get(top).found.push({ name: path, get: async () => file });
+  }
+  return [...groups.values()];
 }
 
-async function fromDrop(dataTransfer) {
-  // Entries must be grabbed synchronously, before any await.
+function dropGroups(dataTransfer) {
+  // Entries must be grabbed right away: the drop's contents can't be reached after the first await.
   const entries = [...dataTransfer.items].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
-  if (!entries.length) return [...dataTransfer.files].map((file) => fileItem(file, file.name));
-  const out = [];
-  async function walk(entry, prefix) {
-    if (entry.isFile) {
-      const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push(fileItem(file, prefix + file.name));
-    } else if (entry.isDirectory) {
-      const reader = entry.createReader();
-      for (;;) {
-        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
-        if (!batch.length) break;
-        for (const child of batch) await walk(child, prefix + entry.name + "/");
-      }
+  if (!entries.length) {
+    return [{ kind: "loose", name: "", found: [...dataTransfer.files].map((file) => ({ name: file.name, get: async () => file })) }];
+  }
+  const groups = [], loose = [];
+  for (const entry of entries) {
+    if (entry.isDirectory) groups.push({ kind: "folder", name: entry.name, found: walkEntry(entry, entry.name + "/") });
+    else loose.push({ name: entry.name, get: () => new Promise((res, rej) => entry.file(res, rej)) });
+  }
+  if (loose.length) groups.push({ kind: "loose", name: "", found: loose });
+  return groups;
+}
+
+async function* walkEntry(dir, prefix) {
+  const reader = dir.createReader();
+  for (;;) {
+    const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+    if (!batch.length) return;
+    for (const child of batch) {
+      if (child.name.startsWith(".")) continue;
+      if (child.isDirectory) yield* walkEntry(child, prefix + child.name + "/");
+      else yield { name: prefix + child.name, get: () => new Promise((res, rej) => child.file(res, rej)) };
     }
   }
-  for (const entry of entries) await walk(entry, "");
-  return out;
 }
 
-function wireDrop(zone, onItems) {
+// Chrome and Edge can hand over a folder itself, which starts at once however big it is.
+async function* walkHandle(dir, prefix) {
+  for await (const child of dir.values()) {
+    if (child.name.startsWith(".")) continue;
+    if (child.kind === "directory") yield* walkHandle(child, prefix + child.name + "/");
+    else yield { name: prefix + child.name, get: () => child.getFile() };
+  }
+}
+
+function wireDrop(zone, onGroups) {
   zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
-  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
-  zone.addEventListener("drop", async (e) => {
+  zone.addEventListener("dragleave", (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove("over"); });
+  zone.addEventListener("drop", (e) => {
     e.preventDefault();
     zone.classList.remove("over");
-    onItems(await fromDrop(e.dataTransfer));
+    onGroups(dropGroups(e.dataTransfer));
   });
 }
 // Dropping outside a zone would otherwise navigate away from the page.
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
+
+function skippedNote(count, names) {
+  if (!count) return "";
+  const shown = names.map(baseName).join(", ");
+  return `Left out ${plural(count, "file")} that ${count === 1 ? "isn't a photo" : "aren't photos"}: ${shown}${count > names.length ? ", …" : ""}`;
+}
 
 // ---------- reading .zip files (in this browser; nothing is uploaded) ----------
 
@@ -290,32 +497,6 @@ async function openZipEntry(zip, entry) {
   return new Response(data.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
 }
 
-// Split dropped/chosen items into photos (unpacking any .zip files) and things we can't use.
-async function collectPhotos(items) {
-  const photos = [], skipped = [], problems = [];
-  for (const item of items) {
-    if (isHidden(item.name)) continue;
-    if (IMAGE_RE.test(item.name)) { photos.push(item); continue; }
-    if (!ZIP_RE.test(item.name)) { skipped.push(item.name); continue; }
-    let entries;
-    try {
-      entries = await zipEntries(item.file);
-    } catch (err) {
-      problems.push(`${item.name}: ${err.message}`);
-      continue;
-    }
-    for (const entry of entries) {
-      if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/") || isHidden(entry.name)) continue;
-      const name = `${item.name}/${entry.name}`;
-      if (!IMAGE_RE.test(entry.name)) skipped.push(name);
-      else if (entry.encrypted) problems.push(`${name}: password-protected zips aren't supported`);
-      else if (entry.method !== 0 && entry.method !== 8) problems.push(`${name}: unsupported zip compression`);
-      else photos.push({ name, size: entry.size, modified: item.modified, open: () => openZipEntry(item.file, entry) });
-    }
-  }
-  return { photos, skipped, problems };
-}
-
 // ---------- step 1: the people to look for ----------
 // Each person has a name, a colour and example photos. A group photo offers every face in it and
 // you pick which one is this person, so one photo can even be an example for several people.
@@ -329,9 +510,9 @@ const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
 
 function addPerson() {
   const id = nextPersonId++;
-  state.people.push({ id, name: `Person ${id}`, color: (id - 1) % COLORS, refs: [] });
+  state.people.push({ id, name: `Person ${id}`, named: false, color: (id - 1) % COLORS, refs: [] });
   renderPeople();
-  updateScanButton();
+  updateSearch();
 }
 $("addPerson").onclick = () => {
   addPerson();
@@ -341,7 +522,7 @@ $("addPerson").onclick = () => {
 function removePerson(person) {
   state.people = state.people.filter((p) => p !== person);
   renderPeople();
-  peopleChanged();
+  changed();
 }
 
 function renderPeople() {
@@ -351,31 +532,42 @@ function renderPeople() {
 
 function personCard(person) {
   if (person.el) return person.el;
-  const el = document.createElement("div");
-  el.className = "person";
+  const el = make("div", "person");
   el.style.setProperty("--pc", personColor(person));
   el.innerHTML = `
     <div class="person-head">
       <span class="dot"></span>
       <input class="person-name" aria-label="Name of this person" maxlength="40">
-      <button class="linkish">Remove</button>
+      <button type="button" class="quiet remove-person">Remove</button>
     </div>
     <div class="drop">
       <strong>Drop photos of <span class="who"></span> here</strong>
-      <div class="row"><label class="btn">Choose photos<input type="file" accept="image/*,.heic,.heif" multiple></label></div>
+      <div class="row"><button type="button" class="choose">Choose photos</button></div>
+      <input type="file" multiple>
     </div>
     <div class="refs"></div>
-    <div class="status"></div>
-    <div class="errors"></div>`;
+    <div class="status" role="status"></div>
+    <p class="note"></p>
+    <p class="errors"></p>`;
   const q = (selector) => el.querySelector(selector);
-  person.ui = { refs: q(".refs"), status: q(".status"), errors: q(".errors"), who: q(".who"), remove: q(".linkish") };
+  person.ui = {
+    refs: q(".refs"), status: q(".status"), note: q(".note"), errors: q(".errors"), who: q(".who"), remove: q(".remove-person"),
+  };
   const name = q(".person-name");
   name.value = person.name;
   person.ui.who.textContent = person.name;
-  name.addEventListener("input", () => { person.name = name.value.trim() || `Person ${person.id}`; namesChanged(); });
+  name.addEventListener("focus", () => name.select());
+  name.addEventListener("input", () => {
+    person.named = Boolean(name.value.trim());
+    person.name = name.value.trim() || `Person ${person.id}`;
+    namesChanged();
+  });
   person.ui.remove.onclick = () => removePerson(person);
-  wireDrop(q(".drop"), (items) => addReferences(person, items));
-  q("input[type=file]").addEventListener("change", (e) => { addReferences(person, fromInput(e.target)); e.target.value = ""; });
+  const input = q("input[type=file]");
+  input.accept = ACCEPT;
+  q(".choose").onclick = () => input.click();
+  input.addEventListener("change", () => { addReferences(person, inputGroups(input)); input.value = ""; });
+  wireDrop(el, (groups) => addReferences(person, groups));
   person.el = el;
   return el;
 }
@@ -385,29 +577,47 @@ function namesChanged() {
     p.ui.who.textContent = p.name;
     renderRefs(p); // "Tap the one that's …"
   }
-  updateScanButton();
   if (state.results.length) render();
+  else updateSearch();
 }
 
-async function addReferences(person, all) {
-  const { errors, status } = person.ui;
-  const visible = all.filter((i) => !isHidden(i.name));
-  const items = visible.filter((i) => IMAGE_RE.test(i.name));
-  const zips = visible.filter((i) => ZIP_RE.test(i.name)).length;
-  const notes = [skippedNote(visible.filter((i) => !IMAGE_RE.test(i.name) && !ZIP_RE.test(i.name)).map((i) => i.name))];
-  if (zips) notes.push(".zip files go in step 2, the photos to search.");
-  const key = (i) => `${i.name}|${i.size}|${i.modified}`;
-  const have = new Set(person.refs.map((r) => r.key));
-  const fresh = items.filter((i) => !have.has(key(i)));
-  if (fresh.length < items.length) notes.push(`${plural(items.length - fresh.length, "photo")} already added.`);
-  errors.textContent = notes.filter(Boolean).join("\n");
-  if (!fresh.length) return;
-  status.textContent = "Learning their face…";
-  const form = new FormData();
-  fresh.forEach((i) => form.append("files", i.file, i.name));
+function busy(el, text) {
+  el.replaceChildren(...(text ? [make("span", "spinner"), make("span", "", text)] : []));
+}
+
+async function addReferences(person, groups) {
+  const { errors, note, status } = person.ui;
+  note.textContent = errors.textContent = "";
+  busy(status, "Reading…");
+  const found = [], other = [];
+  let zips = 0;
   try {
+    reading: for (const group of groups) {
+      for await (const f of group.found) {
+        if (isHidden(f.name)) continue;
+        if (IMAGE_RE.test(f.name)) found.push(f);
+        else if (ZIP_RE.test(f.name)) zips++;
+        else other.push(f.name);
+        if (found.length > MAX_EXAMPLES) break reading;
+      }
+    }
+    if (found.length > MAX_EXAMPLES) {
+      errors.textContent = `That's more than ${MAX_EXAMPLES} photos. Examples work best as 1–5 clear photos of ${person.name}. To search a whole folder, add it in step 2.`;
+      return;
+    }
+    const items = await Promise.all(found.map(async (f) => fileItem(await f.get(), f.name)));
+    const notes = [skippedNote(other.length, other.slice(0, 3))];
+    if (zips) notes.push(".zip files go in step 2, the photos to search.");
+    const have = new Set(person.refs.map((r) => r.key));
+    const fresh = items.filter((i) => !have.has(i.key));
+    if (fresh.length < items.length) notes.push(`${plural(items.length - fresh.length, "photo")} already added.`);
+    note.textContent = notes.filter(Boolean).join("\n");
+    if (!fresh.length) return;
+    busy(status, "Learning their face…");
+    const form = new FormData();
+    fresh.forEach((i) => form.append("files", i.file, i.name));
     const data = await (await post("/api/reference", form)).json();
-    const keyByName = new Map(fresh.map((i) => [i.name, key(i)]));
+    const keyByName = new Map(fresh.map((i) => [i.name, i.key]));
     for (const ref of data.refs) {
       ref.key = keyByName.get(ref.name);
       ref.chosen = 0;
@@ -417,13 +627,14 @@ async function addReferences(person, all) {
     // earlier guesses now that there's more to compare against.
     for (const ref of person.refs) if (!ref.how && ref.faces.length === 1) autoChoose(person, ref);
     for (const ref of person.refs) if (!ref.how || ref.how === "guess" || ref.how === "unsure") autoChoose(person, ref);
-    errors.textContent = [...data.errors, ...notes].filter(Boolean).join("\n");
+    errors.textContent = data.errors.join("\n");
     renderRefs(person);
-    peopleChanged();
+    changed();
   } catch (err) {
     errors.textContent = err.offline ? OFFLINE : "Something went wrong reading those photos. Please try again.";
+  } finally {
+    busy(status, "");
   }
-  status.textContent = "";
 }
 
 // In a group photo, pick the face most like this person's other examples. With nothing to compare
@@ -455,109 +666,315 @@ const pickNote = {
 function renderRefs(person) {
   person.ui.refs.replaceChildren(...person.refs.map((ref, i) => {
     const multi = ref.faces.length > 1;
-    const el = document.createElement("div");
-    el.className = "ref" + (multi ? " multi" : "");
-    const remove = document.createElement("button");
-    remove.className = "remove";
-    remove.title = "Remove";
-    remove.textContent = "×";
-    remove.onclick = () => { person.refs.splice(i, 1); renderRefs(person); peopleChanged(); };
+    const el = make("div", "ref" + (multi ? " multi" : ""));
+    const remove = make("button", "round", "×");
+    remove.type = "button";
+    remove.title = "Remove this photo";
+    remove.onclick = () => { person.refs.splice(i, 1); renderRefs(person); changed(); };
     const pic = frame(ref.thumb, ref.aspect, ref.faces.map((f, k) => ({ box: f.box, hit: k === ref.chosen })));
     el.append(remove, pic);
     if (multi) {
       const choose = (k) => {
-        const changed = ref.chosen !== k;
+        const moved = ref.chosen !== k;
         [ref.chosen, ref.how] = [k, "picked"];
         renderRefs(person);
-        if (changed) peopleChanged();
+        if (moved) changed();
       };
       pic.querySelectorAll(".box").forEach((b, k) => { b.onclick = () => choose(k); });
-      const note = document.createElement("div");
-      note.className = "note" + (ref.how === "guess" || ref.how === "unsure" ? " ask" : "");
-      note.textContent = pickNote[ref.how](ref.faces.length, person.name);
-      const chips = document.createElement("div");
-      chips.className = "chips";
+      const ask = ref.how === "guess" || ref.how === "unsure";
+      const pick = make("div", "pick" + (ask ? " ask" : ""), pickNote[ref.how](ref.faces.length, person.name));
+      const chips = make("div", "chips");
       ref.faces.forEach((f, k) => {
-        const chip = document.createElement("button");
-        chip.className = "chip";
+        const chip = make("button", "chip");
+        chip.type = "button";
         chip.setAttribute("aria-pressed", k === ref.chosen);
         chip.setAttribute("aria-label", `Face ${k + 1}`);
         chip.append(Object.assign(document.createElement("img"), { src: f.crop, alt: "" }));
         chip.onclick = () => choose(k);
         chips.append(chip);
       });
-      el.append(note, chips);
+      el.append(pick, chips);
     }
     return el;
   }));
 }
 
-function peopleChanged() {
-  if (state.scanning || state.results.length) state.stale = true;
-  updateScanButton();
+// The people or the photos changed, so results on screen no longer match what's selected.
+function changed() {
+  if (state.scanning || state.outcome) state.stale = true;
+  updateSearch();
 }
 
 // ---------- step 2: photos to search ----------
+// What's been added is listed by where it came from (a folder, a .zip, loose photos) and stays
+// selected until removed, so more people can be added or the search run again without re-choosing.
 
-wireDrop($("photoDrop"), addPhotos);
-$("photoInput").addEventListener("change", (e) => { addPhotos(fromInput(e.target)); e.target.value = ""; });
-$("folderInput").addEventListener("change", (e) => { addPhotos(fromInput(e.target)); e.target.value = ""; });
-$("clearPhotos").onclick = () => { state.photos = []; $("photoErrors").textContent = ""; photosChanged(); };
-
-async function addPhotos(items) {
-  if (items.some((i) => ZIP_RE.test(i.name))) $("photoStatus").textContent = "Opening zip…";
-  const { photos, skipped, problems } = await collectPhotos(items);
-  const key = (p) => `${p.name}|${p.size}|${p.modified}`;
-  const seen = new Set(state.photos.map(key));
-  let added = 0;
-  for (const item of photos) {
-    if (!seen.has(key(item))) { seen.add(key(item)); state.photos.push(item); added++; }
-  }
-  const listed = problems.length > 10 ? [...problems.slice(0, 10), `…and ${(problems.length - 10).toLocaleString()} more`] : problems;
-  $("photoErrors").textContent = [...listed, skippedNote(skipped)].filter(Boolean).join("\n");
-  const repeats = photos.length - added;
-  photosChanged(repeats ? ` (${repeats.toLocaleString()} you just added ${repeats === 1 ? "was" : "were"} already in the list)` : "");
-}
-
-function photosChanged(note = "") {
-  const n = state.photos.length;
-  $("photoStatus").textContent = n ? `${n.toLocaleString()} photo${n === 1 ? "" : "s"} ready to search${note}` : "";
-  $("clearPhotos").hidden = !n;
-  updateScanButton();
-}
-
-// ---------- scanning ----------
-
-const fmt = (n) => n.toLocaleString();
-const OFFLINE = "Can't reach Face Finder. Is it still running in the terminal? Start it again with “uv run facefinder web”, then try again.";
-
-function updateScanButton() {
-  const btn = $("scanBtn");
-  const ready = readyPeople().length;
-  btn.disabled = !state.scanning && (!ready || !state.photos.length);
-  btn.textContent = state.scanning ? "Stop"
-    : state.stale ? "Examples changed: search again"
-    : ready > 1 ? `Find these ${ready} people` : "Find this person";
-  if (!state.scanning && !ready) $("scanStatus").textContent = "Add a photo of the person you're looking for first.";
-  else if (!state.scanning && !state.photos.length) $("scanStatus").textContent = "Add photos to search.";
-  else if (!state.scanning && !state.results.length) $("scanStatus").textContent = "";
-}
-
-$("scanBtn").onclick = () => {
-  if (!state.scanning) return scan();
-  state.scanning = false; // workers finish their current photo, then scan() wraps up
-  $("scanBtn").disabled = true;
-  $("scanBtn").textContent = "Stopping…";
+const ICONS = {
+  folder: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5a2 2 0 0 1 2-2h3.6l2 2H16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></svg>',
+  zip: '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M3 3h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm0 5h14v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm5 2a1 1 0 0 0 0 2h4a1 1 0 0 0 0-2z"/></svg>',
+  loose: '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill-rule="evenodd" d="M4 3h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 10.6V15h12v-3.4l-3-3-4 4-2-2zM7 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg>',
 };
+const photoKeys = new Set();
+let readChain = Promise.resolve();
+let readingText = "", waitingText = "";
+
+function drawReading() {
+  const text = readingText || waitingText;
+  $("reading").hidden = !text;
+  $("readingText").textContent = text;
+}
+
+$("photoInput").accept = ACCEPT + ",.zip,application/zip";
+wireDrop($("photosPanel"), addPhotos);
+$("choosePhotos").onclick = () => $("photoInput").click();
+$("photoInput").addEventListener("change", (e) => { addPhotos(inputGroups(e.target)); e.target.value = ""; });
+$("chooseFolder").onclick = async () => {
+  if (window.showDirectoryPicker && !state.noPicker) {
+    let dir;
+    try {
+      dir = await window.showDirectoryPicker({ id: "face-finder-search", mode: "read" });
+    } catch (err) {
+      if (err.name === "AbortError") return; // closed without choosing
+      state.noPicker = true; // not possible here: use the browser's plain folder chooser from now on
+      $("photoNote").textContent = "That couldn't be opened. Click “Choose a folder” again, or drag the folder onto this box.";
+      return;
+    }
+    addPhotos([{ kind: "folder", name: dir.name, found: walkHandle(dir, dir.name + "/") }]);
+    return;
+  }
+  // The browser lists the whole folder before telling the page anything, which takes a while for a big one.
+  waitingText = "Waiting for your browser to hand over the folder. A big one can take a minute, "
+    + "and the browser may ask to “upload” it: that only passes the photos to Face Finder on this computer.";
+  drawReading();
+  $("folderInput").click();
+};
+$("folderInput").addEventListener("change", (e) => { addPhotos(inputGroups(e.target)); e.target.value = ""; });
+for (const type of ["change", "cancel"]) {
+  $("folderInput").addEventListener(type, () => { waitingText = ""; drawReading(); });
+}
+$("clearPhotos").onclick = () => {
+  state.photos = [];
+  state.sources = [];
+  photoKeys.clear();
+  $("photoNote").textContent = $("photoErrors").textContent = "";
+  renderSources();
+  changed();
+};
+
+// Batches are read one after another, so the list and its counts never interleave.
+function addPhotos(groups) {
+  state.reading++;
+  updateSearch();
+  readChain = readChain.then(() => readGroups(groups)).catch(() => {
+    $("photoErrors").textContent = "Something went wrong reading those. Please try adding them again.";
+  }).finally(() => {
+    state.reading--;
+    readingText = "";
+    drawReading();
+    updateSearch();
+  });
+}
+
+function sourceFor(kind, name) {
+  return state.sources.find((s) => s.kind === kind && s.name === name) || { kind, name, count: 0, folders: new Set() };
+}
+
+async function readGroups(groups) {
+  $("photoNote").textContent = $("photoErrors").textContent = "";
+  const tally = { added: 0, repeats: 0, skipped: 0, skippedNames: [], problems: [] };
+  for (const group of groups) await readGroup(group, tally);
+  renderSources();
+  const one = groups.length === 1 && groups[0].name ? `“${groups[0].name}”` : "";
+  const notes = [];
+  if (!tally.added && tally.repeats) notes.push(one ? `${one} is already in the list.` : "Those photos are already in the list.");
+  else if (tally.repeats) notes.push(`${plural(tally.repeats, "photo")} you just added ${tally.repeats === 1 ? "was" : "were"} already in the list.`);
+  else if (!tally.added && !tally.problems.length) notes.push(one ? `No photos found in ${one}.` : "No photos found in what you added.");
+  notes.push(skippedNote(tally.skipped, tally.skippedNames));
+  $("photoNote").textContent = notes.filter(Boolean).join("\n");
+  const p = tally.problems;
+  $("photoErrors").textContent = (p.length > 10 ? [...p.slice(0, 10), `…and ${fmt(p.length - 10)} more`] : p).join("\n");
+  if (tally.added) changed();
+}
+
+async function readGroup(group, tally) {
+  const source = sourceFor(group.kind, group.name);
+  const before = tally.added + tally.repeats;
+  const skip = (name) => { tally.skipped++; if (tally.skippedNames.length < 3) tally.skippedNames.push(name); };
+  const tick = () => {
+    const n = tally.added + tally.repeats - before;
+    readingText = `Reading ${group.name ? `“${group.name}”` : "your photos"}… ${plural(n, "photo")} found so far`;
+    drawReading();
+  };
+  const add = (src, item) => {
+    if (photoKeys.has(item.key)) return void tally.repeats++;
+    photoKeys.add(item.key);
+    item.source = src;
+    state.photos.push(item);
+    if (!src.count++) state.sources.push(src);
+    src.folders.add(dirName(item.name));
+    tally.added++;
+  };
+  const addZip = async (zipName, zip) => {
+    readingText = `Opening ${baseName(zipName)}…`;
+    drawReading();
+    let entries;
+    try {
+      entries = await zipEntries(zip);
+    } catch (err) {
+      return void tally.problems.push(`${zipName}: ${err.message}`);
+    }
+    // A zip inside a folder counts as part of that folder; one added by itself is listed under its own name.
+    const src = group.kind === "folder" ? source : sourceFor("zip", baseName(zipName));
+    for (const entry of entries) {
+      if (entry.name.endsWith("/") || entry.name.startsWith("__MACOSX/") || isHidden(entry.name)) continue;
+      const name = `${zipName}/${entry.name}`;
+      if (!IMAGE_RE.test(entry.name)) skip(name);
+      else if (entry.encrypted) tally.problems.push(`${name}: password-protected zips aren't supported`);
+      else if (entry.method !== 0 && entry.method !== 8) tally.problems.push(`${name}: unsupported zip compression`);
+      else add(src, { name, key: photoKey(name, entry.size, zip.lastModified), open: () => openZipEntry(zip, entry) });
+    }
+  };
+  // Files are fetched a batch at a time: one by one is slow for ten thousand, all at once is too many.
+  let batch = [];
+  const flush = async () => {
+    const files = await Promise.all(batch.map((f) => f.get().catch(() => null)));
+    for (const [i, f] of batch.entries()) {
+      if (!files[i]) tally.problems.push(`${f.name}: couldn't be read`);
+      else if (ZIP_RE.test(f.name)) await addZip(f.name, files[i]);
+      else add(source, fileItem(files[i], f.name));
+    }
+    batch = [];
+    tick();
+  };
+  tick();
+  try {
+    for await (const f of group.found) {
+      if (isHidden(f.name)) continue;
+      if (!IMAGE_RE.test(f.name) && !ZIP_RE.test(f.name)) { skip(f.name); continue; }
+      batch.push(f);
+      if (batch.length >= 64) await flush();
+    }
+    await flush();
+  } catch {
+    tally.problems.push(`${group.name || "Those files"}: couldn't be read all the way through. Try adding it again.`);
+  }
+}
+
+function removeSource(source) {
+  state.sources = state.sources.filter((s) => s !== source);
+  state.photos = state.photos.filter((p) => p.source !== source);
+  photoKeys.clear();
+  for (const p of state.photos) photoKeys.add(p.key);
+  $("photoNote").textContent = $("photoErrors").textContent = "";
+  renderSources();
+  changed();
+}
+
+function renderSources() {
+  $("selected").hidden = !state.sources.length;
+  $("sources").replaceChildren(...state.sources.map((source) => {
+    const li = make("li", "source");
+    li.innerHTML = ICONS[source.kind];
+    const label = source.kind === "loose" ? "Individual photos" : source.name;
+    const text = make("div", "source-text");
+    const name = make("span", "source-name", label);
+    const inside = [...source.folders].filter(Boolean);
+    if (inside.length > 1) name.title = inside.slice(0, 12).join("\n") + (inside.length > 12 ? "\n…" : "");
+    const meta = plural(source.count, "photo") + (source.folders.size > 1 ? ` in ${fmt(source.folders.size)} folders` : "");
+    text.append(name, make("span", "source-meta", meta));
+    const remove = make("button", "quiet", "Remove");
+    remove.type = "button";
+    remove.setAttribute("aria-label", `Remove ${label}`);
+    remove.onclick = () => removeSource(source);
+    li.append(text, remove);
+    return li;
+  }));
+  const several = state.sources.length > 1;
+  $("sourcesFoot").textContent = (several ? `${plural(state.photos.length, "photo")} in all. ` : "")
+    + "These stay selected until you remove them, so you can add people or search again without choosing them again.";
+  $("clearPhotos").hidden = !several;
+}
+
+// ---------- step 3: searching ----------
+
+const OFFLINE = "Can't reach Face Finder. Is it still running? Start it again the way you did before, then search again.";
+let run = { total: 0, done: 0, fresh: 0, toRead: 0, remembered: 0, readingSince: 0 };
+
+const searchedNames = () => listNames(state.searched.map((_, i) => searchedName(i)));
+
+function foundLine() {
+  const c = state.counts, done = state.results.length;
+  if (state.searched.length === 1) return `${searchedName(0)} is in ${fmt(c.p0 || 0)} of ${plural(done, "photo")}.`;
+  return `${plural(done, "photo")} checked: ` + state.searched.map((_, i) => `${searchedName(i)} is in ${fmt(c["p" + i] || 0)}`).join(", ") + ".";
+}
+
+// The button, the sentence beside it and the step ticks all follow from what's selected and what's been searched.
+function updateSearch() {
+  const ready = readyPeople(), n = state.photos.length, o = state.outcome, btn = $("scanBtn");
+  let line, hint = "", alert = false;
+  if (state.scanning) {
+    line = `Looking for ${searchedNames()} in ${plural(run.total, "photo")}.`;
+  } else if (!ready.length) {
+    line = "Start with step 1: add a photo of the person you're looking for.";
+  } else if (!n && state.reading) {
+    line = "Reading your photos…";
+  } else if (!n) {
+    line = "Now step 2: choose the photos to search.";
+  } else if (o && state.stale) {
+    line = "The people or photos have changed since this search.";
+    hint = "Search again to bring the results up to date. Photos already checked are remembered, so it only takes long for new ones.";
+  } else if (o) {
+    alert = o.offline;
+    line = o.offline ? `Stopped after ${fmt(o.done)} of ${plural(o.total, "photo")}. ${OFFLINE}`
+      : o.stopped ? `Stopped after ${fmt(o.done)} of ${plural(o.total, "photo")}. ${foundLine()}`
+      : `Done. ${foundLine()}`;
+    if (state.counts.error) line += ` ${plural(state.counts.error, "file")} couldn't be read.`;
+    if (o.stopped) hint = "Search again to carry on from where it stopped.";
+    else if (state.counts.matched) hint = "Look through the matches below, leave out any that are wrong, then download them.";
+    else hint = "Nothing matched. Slide toward Looser below, or add another example photo in step 1 and search again.";
+  } else {
+    line = `Ready to look for ${listNames(ready.map((p) => p.name))} in ${plural(n, "photo")}.`;
+    if (state.reading) hint = "Still reading your photos. The search can start when that's finished.";
+  }
+  $("searchLine").textContent = line;
+  $("searchLine").classList.toggle("alert", alert);
+  $("searchHint").textContent = hint;
+  $("searchHint").hidden = !hint;
+
+  btn.disabled = state.scanning ? state.stopping : !ready.length || !n || state.reading > 0;
+  btn.textContent = state.stopping ? "Stopping…" : state.scanning ? "Stop" : o ? "Search again"
+    : ready.length > 1 ? `Find these ${ready.length} people` : ready.length && ready[0].named ? `Find ${ready[0].name}` : "Find this person";
+  // One green button at a time: searching while there's something to search for, downloading once it's found.
+  const searchNext = !o || state.stale || o.stopped;
+  btn.classList.toggle("primary", !state.scanning && searchNext);
+  $("downloadBtn").classList.toggle("primary", Boolean(state.counts.matched) && !state.scanning && !state.saving && !searchNext);
+  $("search").classList.toggle("running", state.scanning);
+  $("run").hidden = !state.scanning;
+
+  const tick = (id, number, done) => { $(id).textContent = done ? "✓" : number; $(id).classList.toggle("done", done); };
+  tick("badge1", 1, ready.length > 0);
+  tick("badge2", 2, n > 0);
+  tick("badge3", 3, Boolean(o) && !o.stopped && !state.stale && !state.scanning);
+  updatePin();
+}
+
+$("scanBtn").onclick = () => (state.scanning ? stopScan() : scan());
+$("pinStop").onclick = stopScan;
+$("pinText").onclick = () => $("search").scrollIntoView({ behavior: "smooth", block: "start" });
+
+function stopScan() {
+  state.stopping = true; // photos being checked right now finish first, then scan() wraps up
+  updateSearch();
+}
 
 // A big search can take an hour; ask before closing the tab throws that away.
 window.addEventListener("beforeunload", (e) => { if (state.scanning) e.preventDefault(); });
 
 // POST to the local server, retrying a few times if the connection hiccups.
-async function post(url, form) {
+async function post(url, body, headers) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await fetch(url, { method: "POST", body: form });
+      return await fetch(url, { method: "POST", body, headers });
     } catch {
       if (attempt === 3) throw Object.assign(new Error("Face Finder isn't reachable"), { offline: true });
       await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
@@ -566,65 +983,155 @@ async function post(url, form) {
 }
 
 function timeLeft(seconds) {
+  if (seconds < 10) return "a few seconds left";
+  if (seconds < 45) return "less than a minute left";
   if (seconds < 90) return "about a minute left";
   const minutes = Math.round(seconds / 60);
   return minutes < 90 ? `about ${minutes} min left` : `about ${(minutes / 60).toFixed(1)} hours left`;
 }
 
+// While searching, the progress bar may be scrolled out of sight; a slim bar at the top stands in for it.
+let barInView = true;
+new IntersectionObserver(([entry]) => { barInView = entry.isIntersecting; updatePin(); }).observe($("bar"));
+
+function updatePin() {
+  const show = state.scanning && !barInView;
+  $("pin").hidden = !show;
+  document.documentElement.style.setProperty("--pin", show ? `${$("pin").offsetHeight}px` : "0px");
+}
+
+function progress() {
+  const { total, done } = run;
+  const percent = total ? Math.floor((100 * done) / total) : 0;
+  $("barFill").style.width = $("pinFill").style.width = `${total ? (100 * done) / total : 0}%`;
+  $("bar").setAttribute("aria-valuenow", percent);
+  $("runCount").textContent = `${fmt(done)} of ${plural(total, "photo")} checked`;
+  const left = run.toRead - run.fresh;
+  let time = "";
+  if (run.fresh >= 20 && left > 0) time = timeLeft(((performance.now() - run.readingSince) / 1000 / run.fresh) * left);
+  else if (left > 0) time = "working out how long it will take";
+  $("runTime").textContent = `${percent}%${time ? `, ${time}` : ""}`;
+  const c = state.counts;
+  const soFar = state.searched.map((_, i) => `${searchedName(i)} in ${fmt(c["p" + i] || 0)}`).join(", ");
+  $("pinText").textContent = `Searching: ${fmt(done)} of ${fmt(total)} checked (${percent}%)${time ? `, ${time}` : ""}`;
+  $("runNote").textContent = `Found so far: ${soFar}. `
+    + (run.remembered ? `${plural(run.remembered, "photo")} checked earlier ${run.remembered === 1 ? "was" : "were"} remembered, so only new ones take time. ` : "")
+    + "You can keep using your computer; just leave this tab open.";
+  document.title = `${percent}% searched – Face Finder`;
+}
+
+function showNow(item) {
+  $("nowName").textContent = item ? baseName(item.name) : "getting started";
+  $("nowPath").textContent = item && dirName(item.name) ? `in ${dirName(item.name)}` : "";
+}
+
+// Every second or so, one photo that was just checked joins the strip, outlined if it's a match.
+const STRIP = 14;
+let lastSample = 0;
+async function sample(result, blob) {
+  if (result.error || document.hidden || performance.now() - lastSample < 1200) return;
+  lastSample = performance.now();
+  try {
+    const form = new FormData();
+    form.append("file", blob, result.name);
+    form.append("size", "160");
+    const res = await fetch("/api/thumb", { method: "POST", body: form });
+    if (!res.ok) return;
+    const img = Object.assign(new Image(), { src: URL.createObjectURL(await res.blob()), alt: "" });
+    if (!state.scanning) return URL.revokeObjectURL(img.src);
+    img.classList.toggle("hit", matchedPeople(result).length > 0);
+    $("strip").prepend(img);
+    while ($("strip").children.length > STRIP) dropSample($("strip").lastElementChild);
+  } catch {} // only a preview: the search itself carries on
+}
+function dropSample(img) {
+  URL.revokeObjectURL(img.src);
+  img.remove();
+}
+
 async function scan() {
   const people = readyPeople();
-  const examples = JSON.stringify(people.map(examplesOf));
-  state.searched = people.map((p) => ({ id: p.id, name: p.name, color: p.color }));
-  state.filter = "p0";
+  const examples = people.map(examplesOf);
+  const examplesJson = JSON.stringify(examples);
   const photos = state.photos.slice();
-  const total = photos.length;
-  state.scanning = true;
-  state.stale = false;
   clearResults();
+  Object.assign(state, {
+    searched: people.map((p) => ({ id: p.id, name: p.name, color: p.color })),
+    filter: "p0", scanning: true, stopping: false, stale: false, outcome: null,
+  });
+  run = { total: photos.length, done: 0, fresh: 0, toRead: 0, remembered: 0, readingSince: 0 };
   $("results").hidden = false;
-  $("progress").style.visibility = "visible";
-  $("progress").firstElementChild.style.width = "0%";
-  updateScanButton();
-  // Replace the last run's "Done" right away, so a second search visibly starts.
-  $("scanStatus").textContent = `Starting to search ${fmt(total)} photo${total === 1 ? "" : "s"}…`;
-  $("scanStatus").classList.remove("alert");
+  showNow(null);
+  render();
+  progress();
+  let offline = false;
+  const finish = (raw, item) => {
+    const result = prepare(raw);
+    result.item = item;
+    state.results.push(result);
+    run.done++;
+    return result;
+  };
 
-  const started = performance.now();
-  let next = 0, done = 0, offline = false;
-  const worker = async () => {
-    while (state.scanning && next < total) {
-      const item = photos[next++];
-      let result;
-      try {
-        const form = new FormData();
-        form.append("file", await item.open(), item.name);
-        form.append("people", examples);
-        result = prepare(await (await post("/api/scan", form)).json());
-      } catch (err) {
-        if (err.offline) { offline = true; state.scanning = false; break; } // stop instead of failing every photo
-        result = { name: item.name, error: "scan failed" };
+  // Photos checked in an earlier search don't need reading again: the program still knows the faces
+  // in them, and only compares those with the people being looked for now.
+  const pending = [];
+  let asked = 0;
+  try {
+    for (; asked < photos.length && !state.stopping; asked += REMEMBER_CHUNK) {
+      const chunk = photos.slice(asked, asked + REMEMBER_CHUNK);
+      const body = JSON.stringify({ keys: chunk.map((p) => p.key), people: examples });
+      const res = await post("/api/rescore", body, { "Content-Type": "application/json" });
+      const known = res.ok ? (await res.json()).results : {};
+      for (const item of chunk) {
+        if (!Object.hasOwn(known, item.key)) { pending.push(item); continue; }
+        finish({ name: item.name, ...known[item.key] }, item);
+        run.remembered++;
       }
-      result.item = item;
-      state.results.push(result);
-      done++;
-      const secondsLeft = ((performance.now() - started) / 1000 / done) * (total - done);
-      $("progress").firstElementChild.style.width = `${(100 * done) / total}%`;
-      $("scanStatus").textContent =
-        `Searched ${fmt(done)} of ${fmt(total)}` + (done >= 20 && done < total ? ` · ${timeLeft(secondsLeft)}` : "");
+      progress();
       scheduleRender();
     }
-  };
-  await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+  } catch (err) {
+    if (err.offline) offline = state.stopping = true;
+    else for (let i = asked; i < photos.length; i++) pending.push(photos[i]); // just read them all
+  }
 
-  const stopped = done < total;
-  state.scanning = false;
-  $("progress").style.visibility = "hidden";
-  updateScanButton();
-  $("scanStatus").textContent = offline
-    ? `Stopped after ${fmt(done)} of ${fmt(total)} photos. ${OFFLINE}`
-    : `${stopped ? "Stopped" : "Done"}: searched ${fmt(done)} of ${fmt(total)} photos.`;
-  $("scanStatus").classList.toggle("alert", offline);
+  run.toRead = pending.length;
+  run.readingSince = performance.now();
+  let next = 0;
+  const worker = async () => {
+    while (!state.stopping && next < pending.length) {
+      const item = pending[next++];
+      showNow(item);
+      let raw, blob;
+      try {
+        blob = await item.open();
+        const form = new FormData();
+        form.append("file", blob, item.name);
+        form.append("people", examplesJson);
+        form.append("key", item.key);
+        raw = await (await post("/api/scan", form)).json();
+      } catch (err) {
+        if (err.offline) { offline = state.stopping = true; break; } // stop instead of failing every photo
+        raw = { name: item.name, error: blob ? "couldn't be checked" : "couldn't be opened" };
+      }
+      const result = finish(raw, item);
+      run.fresh++;
+      progress();
+      scheduleRender();
+      if (blob) sample(result, blob);
+    }
+  };
+  if (!state.stopping) await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+
+  Object.assign(state, {
+    scanning: false, stopping: false,
+    outcome: { total: run.total, done: run.done, stopped: run.done < run.total, offline },
+  });
+  [...$("strip").children].forEach(dropSample);
   render();
+  const matched = state.counts.matched;
+  document.title = (state.outcome.stopped ? "Stopped" : `Done: ${fmt(matched)} ${matched === 1 ? "match" : "matches"}`) + " – Face Finder";
 }
 
 // ---------- results ----------
@@ -678,7 +1185,7 @@ async function loadThumb(r) {
 function evict(r) {
   if (r.el) thumbObserver.unobserve(r.el);
   if (r.thumbUrl) URL.revokeObjectURL(r.thumbUrl);
-  r.thumbUrl = r.el = r.img = r.boxes = null;
+  r.thumbUrl = r.el = r.img = r.boxes = r.leaveBtn = null;
   if (r.thumbState === "done" || r.thumbState === "failed") r.thumbState = undefined;
 }
 
@@ -687,8 +1194,11 @@ function clearResults() {
   displayed = new Set();
   thumbQueue.length = 0;
   state.results = [];
+  state.page = [];
+  state.counts = {};
   state.limit = PAGE;
   $("grid").replaceChildren();
+  $("exportStatus").textContent = "";
 }
 
 // Each person's best score in a photo, for sorting that person's tab.
@@ -714,6 +1224,20 @@ function owners(r) {
 }
 const matchedPeople = (r) => (r.error ? [] : [...new Set(owners(r).filter((i) => i >= 0))]);
 
+// Matches you've said are wrong ("not them") stay on screen, dimmed, but out of the download.
+// Kept per person and photo, so they survive searching again.
+const leftOut = new Map(); // person id -> keys of photos that aren't them
+const isLeft = (r, i) => leftOut.get(state.searched[i].id)?.has(r.item.key) ?? false;
+const keptPeople = (r) => matchedPeople(r).filter((i) => !isLeft(r, i));
+
+function toggleLeft(r, i) {
+  const id = state.searched[i].id;
+  if (!leftOut.has(id)) leftOut.set(id, new Set());
+  const keys = leftOut.get(id);
+  if (!keys.delete(r.item.key)) keys.add(r.item.key);
+  render();
+}
+
 function kind(r) {
   if (r.error) return "error";
   if (!r.faces.length) return "noface";
@@ -725,6 +1249,7 @@ function inTab(r, tab) {
   if (tab[0] === "p") return matchedPeople(r).includes(+tab.slice(1));
   return kind(r) === tab;
 }
+const tabPerson = () => (state.filter[0] === "p" ? +state.filter.slice(1) : -1);
 
 // Names follow renames made after the search; a removed person keeps the name they were searched under.
 const searchedName = (i) => state.people.find((p) => p.id === state.searched[i].id)?.name ?? state.searched[i].name;
@@ -732,48 +1257,49 @@ const searchedColor = (i) => `var(--p${state.searched[i].color})`;
 
 function frame(thumb, aspect, faces) {
   // Place the picture inside a fixed 4:3 frame, then draw face boxes in its coordinates.
-  const outer = document.createElement("div");
-  outer.className = "frame";
-  const pic = document.createElement("div");
-  pic.className = "pic";
+  const outer = make("div", "frame");
+  const pic = make("div", "pic");
   const w = aspect >= FRAME_ASPECT ? 100 : (100 * aspect) / FRAME_ASPECT;
   const h = aspect >= FRAME_ASPECT ? (100 * FRAME_ASPECT) / aspect : 100;
   Object.assign(pic.style, { width: `${w}%`, height: `${h}%`, left: `${(100 - w) / 2}%`, top: `${(100 - h) / 2}%` });
   const img = document.createElement("img");
   if (thumb) img.src = thumb;
   img.alt = "";
-  pic.append(img);
-  for (const face of faces) {
-    const [x, y, bw, bh] = face.box;
-    const b = document.createElement("span");
-    b.className = "box" + (face.hit ? " hit" : "");
-    Object.assign(b.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${bw * 100}%`, height: `${bh * 100}%` });
-    if (face.score !== undefined) b.title = `similarity ${face.score.toFixed(2)}`;
-    pic.append(b);
-  }
+  pic.append(img, ...faces.map(faceBox));
   outer.append(pic);
   return outer;
 }
 
+function faceBox(face) {
+  const [x, y, w, h] = face.box;
+  const box = make("span", "box" + (face.hit ? " hit" : ""));
+  Object.assign(box.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
+  return box;
+}
+
 function card(r) {
   if (r.el) return r.el;
-  const el = document.createElement("figure");
-  el.className = "card";
+  const el = make("figure", "card");
   el.result = r;
   const caption = document.createElement("figcaption");
-  const name = document.createElement("span");
-  name.className = "name";
-  name.textContent = r.name.split("/").pop();
+  const name = make("span", "name", baseName(r.name));
   name.title = r.name; // full path, including any folder or .zip it came from
-  const score = document.createElement("span");
-  score.className = "score";
+  const score = make("span", "score");
   if (r.error) {
-    el.append(Object.assign(document.createElement("div"), { className: "frame" }));
-    score.textContent = r.error;
+    el.append(make("div", "frame unread", `Couldn't read this file: ${r.error}`));
   } else {
-    el.append(frame(null, r.aspect, r.faces));
+    const pic = frame(null, r.aspect, r.faces);
+    const zoom = make("button", "zoom");
+    zoom.type = "button";
+    zoom.setAttribute("aria-label", `Look closer at ${baseName(r.name)}`);
+    zoom.onclick = () => openViewer(r);
+    r.leaveBtn = make("button", "round");
+    r.leaveBtn.type = "button";
+    r.leaveBtn.onclick = () => toggleLeft(r, tabPerson());
+    pic.append(zoom, r.leaveBtn);
+    el.append(pic);
     score.textContent = "no faces";
-    score.title = "Similarity to the person (higher = more alike)";
+    score.title = "How alike the closest face is, from 0 to 1";
   }
   r.scoreEl = score;
   caption.append(name, score);
@@ -793,31 +1319,46 @@ function scheduleRender() {
   setTimeout(() => { renderQueued = false; render(); }, state.results.length > 5000 ? 1000 : 250);
 }
 
+const TAB_NOTES = {
+  nomatch: "Faces that don't look enough like anyone you're searching for, the closest first. If you spot the person here, slide toward Looser.",
+  noface: "No face was found in these photos.",
+  error: "These files couldn't be read. Search again to try them once more.",
+  all: "Every photo that has been checked.",
+};
+
 function render() {
   const n = state.searched.length;
-  const counts = { nomatch: 0, noface: 0, error: 0, all: state.results.length };
-  for (let i = 0; i < n; i++) counts["p" + i] = 0;
+  const counts = { nomatch: 0, noface: 0, error: 0, all: state.results.length, matched: 0 };
+  const left = [];
+  for (let i = 0; i < n; i++) counts["p" + i] = left[i] = 0;
   const shown = [];
   for (const r of state.results) {
     const k = kind(r);
-    if (k === "match") for (const i of matchedPeople(r)) counts["p" + i]++;
-    else counts[k]++;
+    if (k === "match") {
+      let kept = false;
+      for (const i of matchedPeople(r)) {
+        if (isLeft(r, i)) left[i]++;
+        else { counts["p" + i]++; kept = true; }
+      }
+      if (kept) counts.matched++;
+    } else counts[k]++;
     if (inTab(r, state.filter)) shown.push(r);
   }
-  const person = state.filter[0] === "p" ? +state.filter.slice(1) : -1;
+  state.counts = counts;
+  const person = tabPerson();
   const sortKey = (r) => (r.error ? -2 : person >= 0 ? r.top[person] : r.maxScore);
   shown.sort((a, b) => sortKey(b) - sortKey(a));
-  const page = shown.slice(0, state.limit);
+  const page = state.page = shown.slice(0, state.limit);
 
   const tabs = [
     ...state.searched.map((_, i) => ["p" + i, searchedName(i), searchedColor(i)]),
     ["nomatch", "Not matched"], ["noface", "No faces"], ["error", "Couldn't read"], ["all", "All"],
   ];
   $("tabs").replaceChildren(...tabs.filter(([key]) => key !== "error" || counts.error).map(([key, label, color]) => {
-    const b = document.createElement("button");
+    const b = make("button");
+    b.type = "button";
     if (color) {
-      const d = document.createElement("span");
-      d.className = "dot";
+      const d = make("span", "dot");
       d.style.setProperty("--pc", color);
       b.append(d);
     }
@@ -836,61 +1377,179 @@ function render() {
     decorate(r, person);
   }
   $("grid").replaceChildren(cards);
+
+  const who = person >= 0 ? searchedName(person) : "";
+  $("tabNote").textContent = !shown.length ? "" : person < 0 ? TAB_NOTES[state.filter]
+    : `Most alike first. Click a photo to look closer; use × on one that isn't ${who} to leave it out.`
+      + (left[person] ? ` ${fmt(left[person])} left out.` : "");
   $("empty").hidden = shown.length > 0;
+  $("empty").textContent = person < 0 ? "Nothing here."
+    : state.scanning ? `No photos of ${who} yet. Still searching…`
+    : `No photos of ${who} here. Slide toward Looser to include faces that are less alike, or add another example photo of ${who} in step 1 and search again.`;
   const rest = shown.length - page.length;
   $("moreBtn").hidden = rest <= 0;
   $("moreBtn").textContent = `Show ${fmt(Math.min(PAGE, rest))} more (${fmt(rest)} not shown yet)`;
-  let matches = 0;
-  for (let i = 0; i < n; i++) matches += counts["p" + i];
-  $("downloadBtn").disabled = $("saveBtn").disabled = !matches || state.scanning || state.saving;
+
+  const idle = !state.scanning && !state.saving;
+  $("downloadBtn").disabled = $("saveBtn").disabled = !counts.matched || !idle;
+  if (!state.saving) {
+    $("downloadBtn").textContent = counts.matched ? `Download ${plural(counts.matched, "photo")} (.zip)` : "Download matches (.zip)";
+    $("saveBtn").textContent = counts.matched ? `Save ${plural(counts.matched, "photo")} to a folder…` : "Save to a folder…";
+  }
+  $("downloadBtn").title = $("saveBtn").title = state.scanning ? "Available when the search has finished" : "";
+  if ($("viewer").open) drawViewerControls();
+  updateSearch();
 }
 
 // Colour a card and its face boxes by who matched; label faces with names when looking for several people.
 function decorate(r, person) {
-  const matched = matchedPeople(r);
-  const accent = person >= 0 ? person : matched[0];
-  r.el.classList.toggle("match", matched.length > 0);
+  const matched = matchedPeople(r), kept = keptPeople(r);
+  const mine = person >= 0 && matched.includes(person);
+  const left = person >= 0 ? mine && isLeft(r, person) : matched.length > 0 && !kept.length;
+  const accent = person >= 0 ? person : kept[0] ?? matched[0];
+  r.el.classList.toggle("match", matched.length > 0 && !left);
+  r.el.classList.toggle("left", left);
   if (accent === undefined) r.el.style.removeProperty("--pc");
   else r.el.style.setProperty("--pc", searchedColor(accent));
   if (r.error) return;
+  r.leaveBtn.hidden = !mine;
+  if (mine) {
+    const who = searchedName(person);
+    r.leaveBtn.textContent = left ? "Put back" : "×";
+    r.leaveBtn.title = left ? `Count this as a photo of ${who} after all` : `Not ${who}? Leave this photo out`;
+    r.leaveBtn.setAttribute("aria-label", `${r.leaveBtn.title}: ${baseName(r.name)}`);
+  }
   const own = owners(r);
-  r.boxes.forEach((b, k) => {
-    const who = own[k];
-    b.classList.toggle("hit", who >= 0);
-    if (who >= 0) b.style.setProperty("--pc", searchedColor(who));
-    else b.style.removeProperty("--pc");
-    if (who >= 0 && state.searched.length > 1) b.dataset.name = searchedName(who);
-    else delete b.dataset.name;
-    b.title = r.faces[k].scores.map((s, i) => `${searchedName(i)}: ${s.toFixed(2)}`).join(" · ");
-  });
+  r.boxes.forEach((b, k) => labelBox(b, r, k, own[k], state.searched.length > 1 ? searchedName(own[k] >= 0 ? own[k] : 0) : ""));
   if (!r.faces.length) return;
-  r.scoreEl.textContent = person >= 0 ? r.top[person].toFixed(2)
+  r.scoreEl.textContent = left ? "left out" : person >= 0 ? r.top[person].toFixed(2)
     : matched.length ? matched.map(searchedName).join(", ") : r.maxScore.toFixed(2);
+}
+
+function labelBox(box, r, k, who, label) {
+  box.classList.toggle("hit", who >= 0);
+  if (who >= 0) box.style.setProperty("--pc", searchedColor(who));
+  else box.style.removeProperty("--pc");
+  if (who >= 0 && label) box.dataset.name = label;
+  else delete box.dataset.name;
+  box.title = r.faces[k].scores.map((s, i) => `${searchedName(i)}: ${s.toFixed(2)}`).join(", ");
 }
 $("moreBtn").onclick = () => { state.limit += PAGE; render(); };
 
 function syncThreshold() {
   $("threshold").value = state.threshold;
   $("thresholdOut").textContent = state.threshold.toFixed(2);
+  $("thresholdReset").hidden = Math.abs(state.threshold - state.defaultThreshold) < 0.005;
   if (state.results.length) render();
 }
 $("threshold").addEventListener("input", (e) => { state.threshold = parseFloat(e.target.value); syncThreshold(); });
+$("thresholdReset").onclick = () => { state.threshold = state.defaultThreshold; syncThreshold(); };
+
+// ---------- a closer look at one photo ----------
+
+const viewer = { r: null, url: null, loading: 0 };
+
+function openViewer(r) {
+  viewer.r = r;
+  drawViewer();
+  if (!$("viewer").open) $("viewer").showModal();
+}
+
+function drawViewer() {
+  const r = viewer.r;
+  $("viewerName").textContent = baseName(r.name);
+  $("viewerPath").textContent = dirName(r.name);
+  const pic = $("viewerPic");
+  // As large as fits: limited by the window's height or by the room between the two arrows.
+  Object.assign(pic.style, { aspectRatio: r.aspect, width: `min(100% - 112px, 72vh * ${r.aspect})` });
+  const img = Object.assign(document.createElement("img"), { alt: "" });
+  if (r.thumbUrl) img.src = r.thumbUrl; // the small preview fills in until the large one arrives
+  pic.replaceChildren(img, ...r.faces.map(faceBox));
+  loadLarge(r, img);
+  drawViewerControls();
+}
+
+async function loadLarge(r, img) {
+  const mine = ++viewer.loading;
+  try {
+    const form = new FormData();
+    form.append("file", await r.item.open(), r.item.name);
+    form.append("size", "1600");
+    const res = await post("/api/thumb", form);
+    if (!res.ok) return;
+    const url = URL.createObjectURL(await res.blob());
+    if (mine !== viewer.loading) return URL.revokeObjectURL(url); // moved on to another photo meanwhile
+    if (viewer.url) URL.revokeObjectURL(viewer.url);
+    viewer.url = img.src = url;
+  } catch {}
+}
+
+// Names, scores and buttons, which change with the cut-off and with what's been left out.
+function drawViewerControls() {
+  const r = viewer.r, person = tabPerson();
+  const own = owners(r);
+  $("viewerPic").querySelectorAll(".box").forEach((b, k) => {
+    labelBox(b, r, k, own[k], own[k] >= 0 ? `${searchedName(own[k])} ${r.faces[k].scores[own[k]].toFixed(2)}` : "");
+  });
+  const matched = matchedPeople(r);
+  $("viewerInfo").textContent = !r.faces.length ? "No face was found in this photo."
+    : matched.length ? `${plural(r.faces.length, "face")} found. Matched: ${matched.map(searchedName).join(", ")}.`
+    : `${plural(r.faces.length, "face")} found, none alike enough to match. Closest: ${r.maxScore.toFixed(2)}.`;
+  const mine = person >= 0 && matched.includes(person);
+  $("viewerLeave").hidden = !mine;
+  if (mine) $("viewerLeave").textContent = isLeft(r, person) ? `Put back: this is ${searchedName(person)}` : `Not ${searchedName(person)}: leave this photo out`;
+  $("viewerPrev").disabled = !neighbour(-1);
+  $("viewerNext").disabled = !neighbour(1);
+}
+
+// The next photo on the page in that direction that can be shown.
+function neighbour(step) {
+  const at = state.page.indexOf(viewer.r);
+  if (at < 0) return null; // it has left the page, say because the cut-off moved
+  for (let i = at + step; i >= 0 && i < state.page.length; i += step) {
+    if (!state.page[i].error) return state.page[i];
+  }
+  return null;
+}
+const stepViewer = (step) => { const r = neighbour(step); if (r) openViewer(r); };
+
+$("viewerPrev").onclick = () => stepViewer(-1);
+$("viewerNext").onclick = () => stepViewer(1);
+$("viewerClose").onclick = () => $("viewer").close();
+$("viewerLeave").onclick = () => toggleLeft(viewer.r, tabPerson());
+$("viewer").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") stepViewer(-1);
+  if (e.key === "ArrowRight") stepViewer(1);
+});
+$("viewer").addEventListener("click", (e) => { if (e.target === $("viewer")) $("viewer").close(); }); // the dimmed surround
+$("viewer").addEventListener("close", () => {
+  viewer.loading++;
+  if (viewer.url) URL.revokeObjectURL(viewer.url);
+  viewer.url = viewer.r = null;
+  $("viewerPic").replaceChildren();
+});
 
 // ---------- getting the matches out ----------
 
 // Each searched person's matching photos; a photo with two of them is in both lists.
 function matchesByPerson() {
   const groups = state.searched.map((_, i) => ({ name: searchedName(i), results: [] }));
-  for (const r of state.results) for (const i of matchedPeople(r)) groups[i].results.push(r);
+  for (const r of state.results) for (const i of keptPeople(r)) groups[i].results.push(r);
   return groups.filter((g) => g.results.length);
 }
 const safeFolder = (name) => name.replace(/[\\/:*?"<>|]+/g, "").replace(/^[\s.]+|[\s.]+$/g, "") || "Person";
 
+function exporting(on, text) {
+  state.saving = on;
+  busy($("exportStatus"), on ? text : "");
+  if (!on) $("exportStatus").textContent = text;
+  render();
+}
+
 $("downloadBtn").onclick = async () => {
   const groups = matchesByPerson();
-  const btn = $("downloadBtn");
-  btn.disabled = true;
-  btn.textContent = "Preparing zip…";
+  exporting(true, "Putting the photos into a .zip…");
+  let done = "";
   try {
     const form = new FormData();
     for (const g of groups) {
@@ -904,12 +1563,11 @@ $("downloadBtn").onclick = async () => {
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(await res.blob()), download: "matches.zip" });
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    done = "Downloaded matches.zip. Look in your downloads folder.";
   } catch {
-    alert("Couldn't build the zip. For thousands of matches, try “Save matches to a folder” or the terminal command.");
-  } finally {
-    btn.textContent = "Download matches (.zip)";
-    btn.disabled = false;
+    done = "Couldn't build the .zip. For thousands of matches, use “Save to a folder” (in Chrome or Edge) or the terminal command.";
   }
+  exporting(false, done);
 };
 
 // Chrome and Edge can write straight into a folder, one photo at a time: no giant zip in memory.
@@ -938,9 +1596,7 @@ $("saveBtn").onclick = async () => {
   }
   const groups = matchesByPerson();
   const total = groups.reduce((n, g) => n + g.results.length, 0);
-  const btn = $("saveBtn");
-  state.saving = true;
-  render();
+  exporting(true, `Saving ${plural(total, "photo")}…`);
   let saved = 0, failed = 0;
   for (const g of groups) {
     let folder = dir;
@@ -951,9 +1607,9 @@ $("saveBtn").onclick = async () => {
       continue;
     }
     for (const r of g.results) {
-      btn.textContent = `Saving ${fmt(saved + failed + 1)} of ${fmt(total)}…`;
+      busy($("exportStatus"), `Saving ${fmt(saved + failed + 1)} of ${fmt(total)}…`);
       try {
-        const handle = await folder.getFileHandle(await freeName(folder, r.item.name.split("/").pop()), { create: true });
+        const handle = await folder.getFileHandle(await freeName(folder, baseName(r.item.name)), { create: true });
         const out = await handle.createWritable();
         await out.write(await r.item.open());
         await out.close();
@@ -963,16 +1619,11 @@ $("saveBtn").onclick = async () => {
       }
     }
   }
-  state.saving = false;
-  btn.textContent = "Save matches to a folder…";
-  render();
-  $("scanStatus").textContent =
-    `Saved ${fmt(saved)} photo${saved === 1 ? "" : "s"} to “${dir.name}”.` + (failed ? ` ${fmt(failed)} couldn't be saved.` : "");
+  exporting(false, `Saved ${plural(saved, "photo")} to “${dir.name}”.` + (failed ? ` ${fmt(failed)} couldn't be saved.` : ""));
 };
 
 addPerson();
 syncThreshold();
-updateScanButton();
 </script>
 </body>
 </html>

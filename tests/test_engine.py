@@ -5,8 +5,22 @@ import pytest
 from PIL import Image
 
 from facefinder.cli import _unique_path
-from facefinder.engine import Face, PhotoError, list_photos, load_image, reference_face, similarity
+from facefinder.engine import (
+    RAW_EXTENSIONS, Face, PhotoError, list_photos, load_image, reference_face, similarity, zip_member_is_photo,
+)
 from facefinder.web import _unique_name
+
+
+def jpeg_bytes(size, left="red", right="blue", orientation=None):
+    """A JPEG that is `left` on its left half and `right` on its right half, so rotations can be told apart."""
+    img = Image.new("RGB", size, right)
+    img.paste(Image.new("RGB", (size[0] // 2, size[1]), left), (0, 0))
+    exif = Image.Exif()
+    if orientation:
+        exif[0x0112] = orientation
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", exif=exif)
+    return buf.getvalue()
 
 
 def _face(vec, box=(0, 0, 10, 10)):
@@ -89,3 +103,79 @@ def test_unique_path(tmp_path):
     (tmp_path / "x.jpg").touch()
     assert _unique_path(tmp_path / "x.jpg").name == "x_1.jpg"
     assert _unique_path(tmp_path / "y.jpg").name == "y.jpg"
+
+
+def test_raw_extensions_count_as_photos(tmp_path):
+    assert ".cr2" in RAW_EXTENSIONS and ".nef" in RAW_EXTENSIONS and ".dng" in RAW_EXTENSIONS
+    (tmp_path / "a.CR2").touch()
+    (tmp_path / "b.nef").touch()
+    assert {p.path.name for p in list_photos([tmp_path])} == {"a.CR2", "b.nef"}
+    assert zip_member_is_photo("trip/IMG_1.CR2") and not zip_member_is_photo("trip/IMG_1.xmp")
+
+
+def test_raw_uses_embedded_preview_when_big_enough(fake_rawpy):
+    fake = fake_rawpy(preview=jpeg_bytes((1700, 100)))
+    img = load_image(io.BytesIO(b"raw bytes"), "IMG_1.CR2")
+    assert img.shape == (100, 1700, 3)
+    assert not fake.postprocess_calls  # the slow development was skipped
+
+
+def test_raw_develops_half_size_when_preview_is_small_or_missing(fake_rawpy):
+    fake = fake_rawpy(preview=jpeg_bytes((160, 120)), developed=(60, 80))
+    img = load_image(io.BytesIO(b"raw bytes"), "tiny.NEF")
+    assert img.shape == (60, 80, 3) and tuple(img[0, 0]) == (0, 0, 255)  # BGR red, from the fake's RGB
+    assert fake.postprocess_calls == [{"use_camera_wb": True, "half_size": True, "output_bps": 8}]
+    fake = fake_rawpy(preview=None, developed=(30, 40))
+    assert load_image(io.BytesIO(b"raw bytes"), "none.dng").shape == (30, 40, 3)
+    assert len(fake.postprocess_calls) == 1
+
+
+def _is(pixel, bgr):
+    return all(abs(int(a) - b) <= 3 for a, b in zip(pixel, bgr))  # JPEG blurs colours slightly
+
+
+def test_raw_preview_gets_the_cameras_rotation(fake_rawpy):
+    red, blue = (0, 0, 255), (255, 0, 0)  # BGR. The preview is red on its left half, blue on its right.
+    fake_rawpy(preview=jpeg_bytes((1700, 100)), flip=6)  # turned clockwise: the left edge ends up on top
+    cw = load_image(io.BytesIO(b"x"), "a.cr2")
+    assert cw.shape == (1700, 100, 3) and _is(cw[10, 50], red) and _is(cw[1690, 50], blue)
+    fake_rawpy(preview=jpeg_bytes((1700, 100)), flip=5)  # counter-clockwise: the left edge goes to the bottom
+    ccw = load_image(io.BytesIO(b"x"), "a.cr2")
+    assert _is(ccw[10, 50], blue) and _is(ccw[1690, 50], red)
+    fake_rawpy(preview=jpeg_bytes((1700, 100)), flip=3)  # upside down: red ends up on the right
+    half_turn = load_image(io.BytesIO(b"x"), "a.cr2")
+    assert half_turn.shape == (100, 1700, 3) and _is(half_turn[50, 10], blue) and _is(half_turn[50, 1690], red)
+
+
+def test_raw_preview_with_its_own_orientation_is_not_rotated_twice(fake_rawpy):
+    fake_rawpy(preview=jpeg_bytes((1700, 100), orientation=6), flip=6)
+    assert load_image(io.BytesIO(b"x"), "a.cr2").shape == (1700, 100, 3)  # one turn, not two
+
+
+def test_raw_is_chosen_by_extension_not_by_content(fake_rawpy, tmp_path):
+    fake = fake_rawpy(preview=jpeg_bytes((1700, 100)))
+    plain = io.BytesIO(jpeg_bytes((64, 48)))
+    assert load_image(plain, "holiday.jpg").shape == (48, 64, 3)
+    assert load_image(io.BytesIO(jpeg_bytes((64, 48)))).shape == (48, 64, 3)  # no name: ordinary image
+    assert fake.opened == []
+    path = tmp_path / "IMG_9.CR2"
+    path.write_bytes(b"raw bytes")
+    assert load_image(path).shape == (100, 1700, 3)  # a path knows its own name
+    assert load_image(str(path)).shape == (100, 1700, 3)
+    assert fake.opened == [str(path), str(path)]  # rawpy gets the path itself, not an open file
+    stream = io.BytesIO(b"raw bytes")
+    load_image(stream, "IMG_9.CR2")
+    assert fake.opened[-1] is stream
+
+
+def test_raw_without_rawpy_says_so(monkeypatch):
+    monkeypatch.setattr("facefinder.engine.rawpy", None)
+    with pytest.raises(PhotoError, match="rawpy"):
+        load_image(io.BytesIO(b"x"), "a.CR2")
+
+
+def test_unreadable_raw_is_a_photo_error(fake_rawpy):
+    fake = fake_rawpy(preview=None)
+    fake.imread = lambda source: (_ for _ in ()).throw(RuntimeError("corrupt"))
+    with pytest.raises(PhotoError):
+        load_image(io.BytesIO(b"x"), "a.CR2")

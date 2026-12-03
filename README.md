@@ -12,24 +12,88 @@ Works on macOS, Windows and Linux.
 
 ## Quick start
 
-1. **Install [uv](https://docs.astral.sh/uv/)** (one time). It sets up the right Python version and
-   everything else automatically.
-   - macOS / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`)
-   - Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
-2. **Download Face Finder and start it:**
-   ```sh
-   git clone https://github.com/Logan-Huang/Face-Finder.git
-   cd Face-Finder
-   uv run facefinder web
-   ```
-   The first run installs dependencies and downloads the models, so it takes a minute. After that it
-   starts in seconds. A browser tab opens at `http://127.0.0.1:8765`.
+### 1. Install uv (one time)
 
-No git? Click **Code → Download ZIP** on GitHub, unzip it, and run `uv run facefinder web` inside
-the folder.
+[uv](https://docs.astral.sh/uv/) sets up the right Python version and everything else automatically.
+Open a terminal (see step 3 if you've never done this) and paste one line:
+
+- Windows (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+- macOS / Linux: `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`)
+
+Then close that terminal window.
+
+### 2. Get Face Finder
+
+**Download the ZIP (easiest).** On the [GitHub page](https://github.com/Logan-Huang/Face-Finder)
+click **Code → Download ZIP**, then unzip it. On Windows, right-click the ZIP and choose
+**Extract All**. Don't run anything from inside the ZIP preview.
+
+**Or use git:**
+
+```sh
+git clone https://github.com/Logan-Huang/Face-Finder.git
+```
+
+### 3. Find the right folder
+
+Unzipping usually gives you a folder inside a folder with the same name:
+
+```
+Face-Finder-main            <- outer folder: this is NOT the one
+└── Face-Finder-main        <- inner folder: open this one
+    ├── pyproject.toml
+    ├── facefinder
+    └── Start Face Finder - Windows.bat
+```
+
+The right folder is the one that **directly contains `pyproject.toml` and a folder named
+`facefinder`**. If you open a folder and don't see those, open the folder inside it.
+
+### 4. Start it
+
+**Easiest: double-click the launcher** in that folder. No terminal needed.
+
+- Windows: `Start Face Finder - Windows.bat`. The first time, Windows may warn that the publisher
+  could not be verified, or say "Windows protected your PC". Click **Run**, or **More info** and
+  then **Run anyway**.
+- macOS: `Start Face Finder - Mac.command`. The first time, macOS may refuse to open a downloaded
+  file. Right-click it and choose **Open**; on newer versions of macOS, open **System Settings →
+  Privacy & Security** and click **Open Anyway** instead.
+
+If either prompt gets in the way, the terminal command below does the same thing.
+
+A terminal window appears and a browser tab opens at `http://127.0.0.1:8765`. The first run
+installs dependencies and downloads the models, so it takes a minute. After that it starts in
+seconds. Keep the terminal window open while you use Face Finder; close it to stop.
+
+**Or use the terminal.** Open a terminal inside that folder, then run:
+
+```sh
+uv run facefinder web
+```
+
+- Windows: in File Explorer, open the folder, click the address bar, type `powershell` and press
+  Enter. (Or right-click empty space in the folder and choose **Open in Terminal**.)
+- macOS: right-click the folder in Finder, then **Services → New Terminal at Folder**. Or type `cd `
+  (with a space) in Terminal and drag the folder onto the window, then press Return.
+
+### It didn't work?
+
+If you see this, your terminal is in the wrong folder (usually the outer one):
+
+```
+error: Failed to spawn: `facefinder`
+  Caused by: No such file or directory (os error 2)
+```
+
+On Windows the second line may say `program not found`. Fix: open the folder inside, check that you
+can see `pyproject.toml`, and open a new terminal there. If the launcher says it can't find its
+files, it was started from inside the ZIP. Extract the ZIP first.
 
 <details>
 <summary>Without uv (plain Python 3.10+)</summary>
+
+Run these in the same folder as `pyproject.toml`:
 
 ```sh
 python3 -m venv .venv
@@ -48,15 +112,30 @@ The page is served by a program running on your computer and is only reachable f
    below). To look for several people at once, click **+ Add another person** for each one. If an
    example photo has more than one face, tap the right person's face. Group photos are fine, and the
    same photo can be an example for several people, with a different face picked for each.
-2. **Which photos should I search?** Drop photos, whole folders or `.zip` files (JPEG, PNG, HEIC,
-   WebP, TIFF...). Zips are opened right in your browser, so there's no need to unzip them first.
-3. Click **Find this person** (or **Find these people**). Results come in as each photo is checked.
-   Every face in a photo is checked, so group shots work. Each person gets their own tab and colour,
-   and a photo with two of them shows up in both tabs.
-4. Use the **Looser ↔ Stricter** slider to adjust the cut-off without rescanning. Collect the
-   matching photos with **Download matches (.zip)**, or in Chrome and Edge, **Save matches to a
+2. **Which photos should I search?** Drop folders, photos or `.zip` files, or click **Choose a
+   folder**. Sub-folders are included. JPEG, PNG, HEIC, WebP, TIFF and camera RAW files (CR2, CR3,
+   NEF, ARW, DNG and more) all work. Zips are opened right in your browser, so there's no need to
+   unzip them first. While a big folder is being read, a running count shows how far it has got.
+   Everything you add is listed under **Photos that will be searched** and stays selected until
+   you remove it, so you can add people or search again without choosing it again. (Browsers
+   don't tell a page where a folder is on your disk, so the list shows its name and how many
+   photos and sub-folders it holds rather than the full path.)
+3. Click **Find this person** (or **Find these people**). A progress bar shows how many photos have
+   been checked, the photo being checked right now, a strip of photos as they go by and roughly
+   how long is left; the browser tab's title shows the percentage too. Results come in as each
+   photo is checked. Every face in a photo is checked, so group shots work. Each person gets their
+   own tab and colour, and a photo with two of them shows up in both tabs.
+4. Look through the matches. Click a photo to see it larger, with each face outlined. Use the
+   **Looser ↔ Stricter** slider to adjust the cut-off without searching again, and the **×** on a
+   photo that isn't the person to leave it out.
+5. Collect the matching photos with **Download … (.zip)**, or in Chrome and Edge, **Save … to a
    folder**, which writes them straight into a folder you pick (best for thousands of matches).
    When you search for several people, each one gets their own folder.
+
+**Searching again is quick.** While Face Finder stays open it remembers the faces it found in each
+photo (in memory only, never on disk). Add another person, another example photo or another
+folder and click **Search again**: only photos it hasn't seen before are read. The same goes for a
+search you stopped part-way, which carries on from where it stopped.
 
 Press `Ctrl+C` in the terminal to stop it.
 
@@ -84,7 +163,8 @@ Both ways handle huge collections. They were tested with a single 70,000-photo `
 
 - **Browser:** memory stays small no matter how many photos there are, because previews are only
   made for the photos on screen and results are shown 200 at a time. Keep the tab open while it
-  searches; the page asks before you close it mid-search.
+  searches; the page asks before you close it mid-search. You can keep using the computer, and a
+  search you stop can be carried on with **Search again**.
 - **Terminal:** best for very large jobs. It copies matches as it finds them, shows how long is
   left, and with `--csv` it can `--resume` where it stopped.
 
@@ -111,7 +191,7 @@ There's no training step. The reference photos are just examples to compare agai
 
 | Step | What happens | Model |
 | --- | --- | --- |
-| 1 | Decode the photo and turn it upright using its EXIF rotation | Pillow + pillow-heif |
+| 1 | Decode the photo and turn it upright using its EXIF rotation | Pillow + pillow-heif, rawpy for camera RAW |
 | 2 | Find every face and its eyes, nose and mouth corners | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) |
 | 3 | Straighten each face and turn it into a 128-number "faceprint" | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0) |
 | 4 | Compare each faceprint with the person's (cosine similarity, -1 to 1) | NumPy |
@@ -122,6 +202,11 @@ most like, so one face can't match two people.
 
 OpenCV suggests 0.363 for SFace. On our labelled test set, 0.40 cut wrong matches from 18 to 4
 while finding 3% fewer photos. See [Measuring accuracy](#measuring-accuracy).
+
+Camera RAW files are read through the full-size JPEG preview the camera stores inside them, which
+is as fast as an ordinary JPEG; RAW files without one are developed at half size instead. RAW
+support comes from [rawpy](https://github.com/letmaik/rawpy) (LibRaw), which has no ready-made
+build for Intel Macs, so RAW files show up as unreadable there. Everything else works the same.
 
 **Limits:** like all face recognition, it struggles with faces that are tiny (back rows of big group
 photos), heavily turned away, blurred, covered or in very dim light. Treat results as a strong

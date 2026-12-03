@@ -12,6 +12,7 @@ Pipeline per photo:
 from __future__ import annotations
 
 import base64
+import io
 import threading
 import zipfile
 from dataclasses import dataclass
@@ -31,6 +32,11 @@ try:
 except ImportError:  # HEIC support is optional
     pass
 
+try:
+    import rawpy
+except ImportError:  # camera RAW support is optional
+    rawpy = None
+
 # OpenCV 5 warns that its new graph engine ignores compute targets; that's harmless noise.
 cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
 
@@ -38,7 +44,14 @@ cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
 # (scripts/make_test_photos.py) 0.40 cut wrong matches from 18 to 4 while finding 3% fewer photos.
 MATCH_THRESHOLD = 0.40
 
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif"}
+# Camera RAW files (Canon, Nikon, Sony, Adobe DNG, Fujifilm, Olympus, Panasonic, Pentax, Samsung).
+RAW_EXTENSIONS = {
+    ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".sr2", ".srf", ".dng", ".raf", ".orf", ".rw2", ".pef", ".srw",
+}
+
+IMAGE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif",
+} | RAW_EXTENSIONS
 
 # Faces are detected on a copy no larger than this; 1600px keeps small faces in group shots.
 DETECT_MAX_SIDE = 1600
@@ -62,14 +75,82 @@ class PhotoError(Exception):
     """A photo that couldn't be read or analysed."""
 
 
-def load_image(source: str | Path | BinaryIO) -> np.ndarray:
-    """Decode a photo into an upright BGR array. Raises PhotoError if it isn't an image."""
+def load_image(source: str | Path | BinaryIO, name: str | None = None) -> np.ndarray:
+    """Decode a photo into an upright BGR array. Raises PhotoError if it isn't an image.
+
+    `name` is the photo's file name, for streams that don't know their own: a RAW file is
+    recognised by its extension, never by sniffing (see open_photo).
+    """
+    img = open_photo(source, name)
+    return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+
+
+def open_photo(source: str | Path | BinaryIO, name: str | None = None, draft_side: int | None = None) -> Image.Image:
+    """An upright RGB picture of the photo. Shared by face finding and the page's previews.
+
+    RAW is chosen by file extension because Pillow happily opens many RAW formats as TIFF and
+    returns only a tiny embedded thumbnail, which would quietly ruin the results.
+    `draft_side` lets JPEGs decode at reduced size (much faster) when only a preview is needed.
+    """
+    if name is None and isinstance(source, (str, Path)):
+        name = str(source)
     try:
+        if name is not None and Path(name).suffix.lower() in RAW_EXTENSIONS:
+            return _open_raw(source, min(draft_side or DETECT_MAX_SIDE, DETECT_MAX_SIDE), draft_side)
         with Image.open(source) as img:
-            img = ImageOps.exif_transpose(img).convert("RGB")
-            return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+            if draft_side:
+                img.draft("RGB", (draft_side, draft_side))
+            return ImageOps.exif_transpose(img).convert("RGB")
+    except PhotoError:
+        raise
     except Exception as exc:
         raise PhotoError(f"not a readable image ({exc.__class__.__name__})") from exc
+
+
+# LibRaw's rotation code (raw.sizes.flip) -> the Pillow transpose that makes the picture upright.
+_FLIP_TO_TRANSPOSE = {
+    3: Image.Transpose.ROTATE_180,
+    5: Image.Transpose.ROTATE_90,  # Pillow's 90 is counter-clockwise
+    6: Image.Transpose.ROTATE_270,
+}
+
+
+def _open_raw(source: str | Path | BinaryIO, min_side: int, draft_side: int | None = None) -> Image.Image:
+    if rawpy is None:
+        raise PhotoError("camera RAW files can't be read on this computer (the 'rawpy' package isn't installed)")
+    with rawpy.imread(str(source) if isinstance(source, (str, Path)) else source) as raw:
+        preview = _raw_preview(raw, min_side, draft_side)
+        if preview is not None:
+            return preview
+        # No usable preview: develop the sensor data at half size (4x fewer pixels, still plenty
+        # for finding faces). postprocess already turns the picture upright.
+        rgb = raw.postprocess(use_camera_wb=True, half_size=True, output_bps=8)
+        return Image.fromarray(rgb)
+
+
+def _raw_preview(raw, min_side: int, draft_side: int | None = None) -> Image.Image | None:
+    """The camera's own JPEG preview, upright, if it's big enough; otherwise None.
+
+    It is about ten times faster than developing the RAW. Previews usually say nothing about
+    rotation, so we apply the camera's rotation ourselves - unless the preview carries its own
+    EXIF orientation, which would then be rotated twice.
+    """
+    try:
+        thumb = raw.extract_thumb()
+        if thumb.format != rawpy.ThumbFormat.JPEG:
+            return None
+        img = Image.open(io.BytesIO(thumb.data))
+        if max(img.size) < min_side:
+            return None
+        if draft_side:
+            img.draft("RGB", (draft_side, draft_side))
+        if img.getexif().get(0x0112, 1) != 1:
+            img = ImageOps.exif_transpose(img)
+        elif raw.sizes.flip in _FLIP_TO_TRANSPOSE:
+            img = img.transpose(_FLIP_TO_TRANSPOSE[raw.sizes.flip])
+        return img.convert("RGB")
+    except Exception:  # no preview, or one we can't read: develop the RAW instead
+        return None
 
 
 class FaceEngine:

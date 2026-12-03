@@ -1,12 +1,13 @@
 import io
 import json
+import re
 import zipfile
 
 import numpy as np
 from PIL import Image
 
-from facefinder.engine import Face, PhotoError
-from facefinder.web import create_app
+from facefinder.engine import IMAGE_EXTENSIONS, Face, PhotoError
+from facefinder.web import _FaceMemory, _Remembered, create_app
 
 
 class FakeEngine:
@@ -92,6 +93,14 @@ def test_page_is_self_contained():
     assert "http://" not in html and "https://" not in html  # no CDNs, fonts or trackers
 
 
+def test_page_accepts_the_same_photo_types_as_the_engine():
+    # The page decides what counts as a photo before anything reaches the server, so a type missing
+    # from its list is silently left out (this is how .CR2 files used to be skipped).
+    html = _client().get("/").get_data(as_text=True)
+    listed = re.search(r'const PHOTO_TYPES = "([^"]+)"', html).group(1).split()
+    assert {"." + ext for ext in listed} == IMAGE_EXTENSIONS
+
+
 def test_thumb_is_small_upright_jpeg():
     img = Image.new("RGB", (1200, 800), "red")
     exif = Image.Exif()
@@ -121,3 +130,95 @@ def test_zip_puts_each_person_in_their_own_folder():
     with zipfile.ZipFile(io.BytesIO(resp.data)) as z:
         assert z.namelist() == ["Kanye/IMG_1.jpg", "Obama/IMG_1.jpg", "etc/IMG_2.jpg"]
         assert z.read("Obama/IMG_1.jpg") == b"b"
+
+
+def test_raw_photos_work_in_reference_scan_and_thumb(fake_rawpy):
+    fake = fake_rawpy(preview=None, developed=(48, 64), color=(255, 0, 0))  # develops to a red picture
+    client = _client()
+    ref = client.post("/api/reference", data={"files": [(io.BytesIO(b"raw"), "me.CR2")]}).get_json()
+    assert ref["errors"] == [] and ref["refs"][0]["aspect"] == 64 / 48
+    people = json.dumps([[[1.0, 0.0]]])
+    scan = client.post("/api/scan", data={"file": (io.BytesIO(b"raw"), "a.NEF"), "people": people}).get_json()
+    assert scan["faces"][0]["scores"] == [1.0]
+    thumb = client.post("/api/thumb", data={"file": (io.BytesIO(b"raw"), "a.ARW"), "size": "64"})
+    assert thumb.mimetype == "image/jpeg" and Image.open(io.BytesIO(thumb.data)).size == (64, 48)
+    assert len(fake.opened) == 3
+    assert client.post("/api/thumb", data={"file": (io.BytesIO(b"raw"), "a.jpg")}).status_code == 422  # jpg name: not RAW
+
+
+def _big_jpeg():
+    buf = io.BytesIO()
+    Image.new("RGB", (3000, 2000), "red").save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def test_thumb_size_is_clamped_and_defaults_to_480():
+    client, data = _client(), _big_jpeg()
+
+    def longest(size):
+        form = {"file": (io.BytesIO(data), "big.jpg")}
+        if size is not None:
+            form["size"] = size
+        return max(Image.open(io.BytesIO(client.post("/api/thumb", data=form).data)).size)
+
+    assert [longest(s) for s in (None, "1600", "160", "10", "-5", "5000", "abc", "", "nan", "inf", "700.9")] == [
+        480, 1600, 160, 64, 64, 2048, 480, 480, 480, 480, 700]
+
+
+def _scan(client, color, people, key=None, name="a.jpg"):
+    form = {"file": (_jpeg(color), name), "people": json.dumps(people)}
+    if key is not None:
+        form["key"] = key
+    return client.post("/api/scan", data=form).get_json()
+
+
+def _rescore(client, keys, people):
+    return client.post("/api/rescore", json={"keys": keys, "people": people}).get_json()["results"]
+
+
+def test_rescore_gives_what_a_fresh_scan_would_for_new_people():
+    client = _client()
+    first = [[[1.0, 0.0]]]
+    for color, key in (("red", "k-red"), ("lime", "k-lime"), ("blue", "k-blue")):
+        assert "key" not in _scan(client, color, first, key)  # the scan's answer keeps its format
+    new_people = [[[0.0, 1.0]], [[1.0, 0.0], [0.6, 0.8]]]  # a different cast, two people now
+    results = _rescore(client, ["k-red", "k-lime", "k-blue"], new_people)
+    for color, key in (("red", "k-red"), ("lime", "k-lime"), ("blue", "k-blue")):
+        fresh = _scan(client, color, new_people)
+        fresh.pop("name")
+        assert results[key] == fresh
+    assert results["k-blue"]["faces"] == []
+    assert [f["scores"] for f in results["k-lime"]["faces"]] == [[1.0, 0.8], [0.8, 1.0]]
+
+
+def test_rescore_omits_unknown_keys_and_unreadable_photos():
+    client = _client()
+    people = [[[1.0, 0.0]]]
+    _scan(client, "red", people, "good")
+    assert _scan(client, "white", people, "failed")["error"]  # the engine fails on white photos
+    assert "error" in client.post("/api/scan", data={
+        "file": (io.BytesIO(b"x"), "d.jpg"), "people": json.dumps(people), "key": "junk"}).get_json()
+    _scan(client, "blue", people, "empty")  # no faces is still a successful read
+    _scan(client, "red", people)  # no key: not remembered
+    results = _rescore(client, ["good", "failed", "junk", "empty", "never-seen", 7], people)
+    assert set(results) == {"good", "empty"}
+    assert results["empty"]["faces"] == [] and results["good"]["faces"][0]["scores"] == [1.0]
+
+
+def test_rescore_rejects_malformed_bodies():
+    client = _client()
+    assert client.post("/api/rescore", data="nope").status_code == 400
+    assert client.post("/api/rescore", json={"keys": "k", "people": []}).status_code == 400
+    assert client.post("/api/rescore", json={"keys": []}).status_code == 400
+    assert client.post("/api/rescore", json={"keys": [], "people": 5}).status_code == 400
+    assert client.post("/api/rescore", json={"keys": [], "people": []}).get_json() == {"results": {}}
+
+
+def test_face_memory_drops_oldest_first_when_full():
+    memory = _FaceMemory(limit=2)
+    for key in ("a", "b", "c"):
+        memory.put(key, _Remembered(1.0, [], []))
+    assert memory.get("a") is None and memory.get("b") and memory.get("c")
+    memory.put("b", _Remembered(2.0, [], []))  # re-remembering makes it the newest
+    memory.put("d", _Remembered(1.0, [], []))
+    assert memory.get("c") is None and memory.get("b").aspect == 2.0 and memory.get("d")
