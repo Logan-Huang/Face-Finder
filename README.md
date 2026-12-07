@@ -226,8 +226,9 @@ There's no training step. The reference photos are just examples to compare agai
 - **Relatives who look alike get mixed up.** If a brother, sister, parent or child of the person
   is in the photos, expect some of their photos among the matches. What works best is to add the
   relative as a second person, with a few example photos of their own: each face then goes to
-  whichever of the two it looks more like. In testing, that cut a sister's photos among the
-  matches from 48 to 6 (see [Measuring accuracy](#measuring-accuracy)).
+  whichever of the two it looks more like. The relative's photos get a tab and a download folder
+  of their own, which you can ignore. In testing, that cut a sister's photos among the matches
+  from 48 to 6 (see [Measuring accuracy](#measuring-accuracy)).
 
 ## How it works
 
