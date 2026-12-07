@@ -5,8 +5,8 @@ Pipeline per photo:
   2. YuNet finds every face and its 5 landmarks (on a downscaled copy, for speed)
   3. each face is aligned from the full-resolution photo and SFace turns it into a
      128-number "faceprint" (embedding)
-  4. a face matches the person when its cosine similarity to any reference
-     faceprint is at or above the threshold
+  4. a face matches the person when its cosine similarity to the average of their
+     reference faceprints is at or above the threshold
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ except ImportError:  # camera RAW support is optional
 cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
 
 # Cosine-similarity cut-off. OpenCV suggests 0.363 for SFace; on our labelled test set
-# (scripts/make_test_photos.py) 0.40 cut wrong matches from 18 to 4 while finding 3% fewer photos.
+# (scripts/make_test_photos.py) 0.40 cut wrong matches from 15 to 2 while finding 3% fewer photos.
 MATCH_THRESHOLD = 0.40
 
 # Camera RAW files (Canon, Nikon, Sony, Adobe DNG, Fujifilm, Olympus, Panasonic, Pentax, Samsung).
@@ -193,12 +193,23 @@ class FaceEngine:
             return found
 
 
+def average_faceprint(references: np.ndarray) -> np.ndarray:
+    """A person's example faceprints blended into one unit-length faceprint."""
+    centre = np.asarray(references, np.float32).mean(axis=0)
+    return centre / (np.linalg.norm(centre) or 1.0)
+
+
 def similarity(faces: list[Face], references: np.ndarray) -> list[float]:
-    """For each face, its best cosine similarity to any of the reference faceprints."""
+    """For each face, its cosine similarity to the average of the reference faceprints.
+
+    Scoring a face against whichever example it is closest to gives a stranger one more chance to
+    match with every example added. On the five-person test set, 20 examples of one person made 47
+    wrong matches that way and 9 against their average (scripts/compare_matching.py).
+    """
     if not faces or len(references) == 0:
         return [0.0] * len(faces)
-    sims = np.stack([f.embedding for f in faces]) @ np.asarray(references, np.float32).T
-    return [float(s) for s in sims.max(axis=1)]
+    sims = np.stack([f.embedding for f in faces]) @ average_faceprint(references)
+    return [float(s) for s in sims]
 
 
 def reference_face(faces: list[Face]) -> Face | None:

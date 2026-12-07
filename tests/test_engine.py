@@ -6,7 +6,8 @@ from PIL import Image
 
 from facefinder.cli import _unique_path
 from facefinder.engine import (
-    RAW_EXTENSIONS, Face, PhotoError, list_photos, load_image, reference_face, similarity, zip_member_is_photo,
+    MATCH_THRESHOLD, RAW_EXTENSIONS, Face, PhotoError, list_photos, load_image, reference_face, similarity,
+    zip_member_is_photo,
 )
 from facefinder.web import _unique_name
 
@@ -28,13 +29,35 @@ def _face(vec, box=(0, 0, 10, 10)):
     return Face(box, 0.9, v / np.linalg.norm(v))
 
 
-def test_similarity_takes_best_reference():
-    faces = [_face([1, 0, 0]), _face([0, 1, 0]), _face([0, 0, 1])]
-    refs = np.stack([_face([1, 0, 0]).embedding, _face([0, 1, 1]).embedding])
+def test_similarity_is_to_the_average_of_the_references():
+    faces = [_face([1, 0, 0]), _face([0, 1, 0]), _face([0, 0, 1]), _face([1, 1, 0])]
+    refs = np.stack([_face([1, 0, 0]).embedding, _face([0, 1, 0]).embedding])
     scores = similarity(faces, refs)
-    assert scores[0] == pytest.approx(1.0)
+    # The two examples blend into one faceprint halfway between them. A face identical to one
+    # example no longer scores 1.0 (the closest example doesn't win on its own)...
+    assert scores[0] == pytest.approx(np.sqrt(0.5))
     assert scores[1] == pytest.approx(np.sqrt(0.5))
-    assert scores[2] == pytest.approx(np.sqrt(0.5))
+    assert scores[2] == pytest.approx(0.0)
+    # ...and a face halfway between them scores highest.
+    assert scores[3] == pytest.approx(1.0)
+
+
+def test_similarity_with_one_reference_is_plain_cosine():
+    faces = [_face([1, 0, 0]), _face([1, 1, 0]), _face([0, 0, 1])]
+    scores = similarity(faces, np.stack([_face([1, 0, 0]).embedding]))
+    assert scores == pytest.approx([1.0, np.sqrt(0.5), 0.0])
+
+
+def test_one_odd_example_does_not_make_a_match_on_its_own():
+    """Three examples agree and a fourth is someone else's face (a wrong photo in the folder, say).
+
+    A stranger identical to the odd one would score 1.0 if the closest example counted. Against
+    the average they stay under the cut-off, and a face like the other three still matches.
+    """
+    refs = np.stack([_face(v).embedding for v in ([1, 0, 0], [1, 0.1, 0], [1, 0, 0.1], [0, 1, 0])])
+    stranger, person = similarity([_face([0, 1, 0]), _face([1, 0.05, 0.05])], refs)
+    assert stranger == pytest.approx(0.345, abs=0.001)
+    assert stranger < MATCH_THRESHOLD < person
 
 
 def test_similarity_handles_empty_inputs():

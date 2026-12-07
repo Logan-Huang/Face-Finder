@@ -188,7 +188,9 @@ def test_rescore_gives_what_a_fresh_scan_would_for_new_people():
         fresh.pop("name")
         assert results[key] == fresh
     assert results["k-blue"]["faces"] == []
-    assert [f["scores"] for f in results["k-lime"]["faces"]] == [[1.0, 0.8], [0.8, 1.0]]
+    # The second person's two examples blend into one faceprint, (0.8944, 0.4472), and each face is
+    # scored against that rather than against the closer example.
+    assert [f["scores"] for f in results["k-lime"]["faces"]] == [[1.0, 0.4472], [0.8, 0.8944]]
 
 
 def test_rescore_omits_unknown_keys_and_unreadable_photos():

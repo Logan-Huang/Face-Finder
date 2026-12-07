@@ -5,3 +5,4 @@ __pycache__/
 *.egg-info/
 dist/
 test-photos/
+test-photos-v2/

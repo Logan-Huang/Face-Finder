@@ -211,9 +211,10 @@ Time depends on photo size: about 70 ms per 12-megapixel photo on an Apple M-ser
 
 There's no training step. The reference photos are just examples to compare against.
 
-- **1 photo works. Variety matters more than quantity.** Each face is compared with every example
-  and the closest one counts, so photos from different angles and lighting catch more. In testing,
-  3 similar front-facing photos found only 1% more than 1 photo did.
+- **1 photo works; 3 to 5 varied ones work better.** The examples are blended into one average
+  "faceprint" of the person and every face is compared with that, so photos from different
+  angles, years and lighting make it a better likeness. In testing, going from 1 example to 3
+  found 4% more photos of one person and 60% more of another; going on to 10 added 1% and 11%.
 - Use clear, well-lit photos where the face is reasonably large, without sunglasses or masks.
 - Use photos that look like the person in the photos you're searching. Use recent ones for kids,
   and include with and without glasses if they wear them.
@@ -222,6 +223,11 @@ There's no training step. The reference photos are just examples to compare agai
   to confirm.
 - Missing some photos? Add one of the missed ones as another example. Getting wrong people? Slide
   toward **Stricter**.
+- **Relatives who look alike get mixed up.** If a brother, sister, parent or child of the person
+  is in the photos, expect some of their photos among the matches. What works best is to add the
+  relative as a second person, with a few example photos of their own: each face then goes to
+  whichever of the two it looks more like. In testing, that cut a sister's photos among the
+  matches from 48 to 6 (see [Measuring accuracy](#measuring-accuracy)).
 
 ## How it works
 
@@ -230,14 +236,19 @@ There's no training step. The reference photos are just examples to compare agai
 | 1 | Decode the photo and turn it upright using its EXIF rotation | Pillow + pillow-heif, rawpy for camera RAW |
 | 2 | Find every face and its eyes, nose and mouth corners | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) |
 | 3 | Straighten each face and turn it into a 128-number "faceprint" | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0) |
-| 4 | Compare each faceprint with the person's (cosine similarity, -1 to 1) | NumPy |
+| 4 | Compare each faceprint with the average of the person's examples (cosine similarity, -1 to 1) | NumPy |
 
-A photo **matches** when any face in it scores at or above **0.40** against any of the person's
-example photos. When you look for several people, each face counts only for the person it looks
-most like, so one face can't match two people.
+A photo **matches** when any face in it scores at or above **0.40** against the average of the
+person's example photos. When you look for several people, each face counts only for the person it
+looks most like, so one face can't match two people.
 
-OpenCV suggests 0.363 for SFace. On our labelled test set, 0.40 cut wrong matches from 18 to 4
+OpenCV suggests 0.363 for SFace. On our labelled test set, 0.40 cut wrong matches from 15 to 2
 while finding 3% fewer photos. See [Measuring accuracy](#measuring-accuracy).
+
+The examples are averaged, rather than counting whichever one a face is closest to, because the
+closest-example rule gives a stranger one more chance to match with every example you add. With
+18 to 20 examples each of three people it made 47, 135 and 184 wrong matches where the average
+made 9, 38 and 113.
 
 Camera RAW files are read through the full-size JPEG preview the camera stores inside them, which
 is as fast as an ordinary JPEG; RAW files without one are developed at half size instead. RAW
@@ -245,8 +256,8 @@ support comes from [rawpy](https://github.com/letmaik/rawpy) (LibRaw), which has
 build for Intel Macs, so RAW files show up as unreadable there. Everything else works the same.
 
 **Limits:** like all face recognition, it struggles with faces that are tiny (back rows of big group
-photos), heavily turned away, blurred, covered or in very dim light. Treat results as a strong
-filter rather than proof.
+photos), heavily turned away, blurred, covered or in very dim light, and it mixes up close
+relatives who look alike. Treat results as a strong filter rather than proof.
 
 ## Measuring accuracy
 
@@ -267,15 +278,53 @@ Latest results at the default cut-off (0.40), searching 3,171 photos with 3 exam
 
 | Person | Photos of them | Found | Wrong matches among the other photos |
 | --- | --- | --- | --- |
-| Barack Obama | 1,000 | 759 (76%) | 4 of 2,171 |
-| Kanye West | 619 | 81 (13%) | 12 of 2,552 |
+| Barack Obama | 1,000 | 764 (76%) | 2 of 2,171 |
+| Kanye West | 619 | 81 (13%) | 10 of 2,552 |
 
 The two sets measure different things. Obama's is mostly event and press photos, close to a
 typical photo library; most of the photos it missed show him facing away, in profile or far away.
 Kanye's is mostly concert photos: in a sample of 150, 56% had no detectable face at all (stage
 lighting, distance, masks), so it shows where face recognition stops working rather than
-typical accuracy. Searching for both at once gave nearly the same results (11 wrong Kanye matches
-instead of 12); a face only ever counts for the person it looks most like.
+typical accuracy. Searching for both at once gave nearly the same results (8 wrong Kanye matches
+instead of 10); a face only ever counts for the person it looks most like.
+
+### A harder test: five people, two of them with a look-alike sibling
+
+The small set flatters the numbers, so there is a second, larger one: 5,375 photos, adding Serena
+Williams, Prince William and Taylor Swift, with photos of Venus Williams and Prince Harry on their
+own as look-alike relatives. It isn't a download yet; `make_test_photos.py build test-photos-v2`
+builds one like it from Wikimedia Commons (about 3 GB of downloads, and the photos it gets change
+a little over time). At the default cut-off with 3 example photos each:
+
+| Person | Photos of them | Found | Wrong matches among the other photos | Of those, the sibling |
+| --- | --- | --- | --- | --- |
+| Barack Obama | 1,001 | 762 (76%) | 15 of 4,374 | |
+| Kanye West | 626 | 79 (13%) | 16 of 4,749 | |
+| Serena Williams | 648 | 377 (58%) | 53 of 4,727 | 49 of 119 photos of Venus |
+| Prince William | 362 | 239 (66%) | 34 of 5,013 | 26 of 64 photos of Harry |
+| Taylor Swift | 1,000 | 537 (54%) | 20 of 4,375 | |
+
+What it shows:
+
+- **Strangers rarely match.** Of 1,300 photos of unrelated people, 0 to 2 matched each person.
+  Most of the other wrong matches are event photos of the other well-known people in the set.
+  Two of Obama's 15 are photos tagged only for Michelle Obama, from a White House dinner and an
+  inauguration rally, where he is very likely in the picture.
+- **Look-alike siblings match about 4 times in 10**, and no cut-off separates them cleanly:
+  getting no wrong matches for Serena means sliding to about 0.55, which finds 220 of her 648.
+- **Adding the sibling as a second person fixes most of it.** With 3 example photos of Venus as a
+  second person, her photos among Serena's matches fell from 48 to 6, and Serena's own found
+  photos from 377 to 360. For William and Harry: 25 to 1, and 239 to 237.
+- **More examples find more, and bring a few more wrong matches.** With all 20 of her example
+  photos, Taylor Swift went from 537 found and 20 wrong to 596 and 38.
+
+`scripts/compare_matching.py` prints all of this for any set built this way, next to the
+closest-example rule the app used before:
+
+```sh
+uv run python scripts/compare_matching.py test-photos-v2 \
+    --relative serena=venus-williams --relative william=prince-harry
+```
 
 ## Development
 
