@@ -1,5 +1,6 @@
 import io
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
@@ -48,16 +49,21 @@ def test_similarity_with_one_reference_is_plain_cosine():
     assert scores == pytest.approx([1.0, np.sqrt(0.5), 0.0])
 
 
-def test_one_odd_example_does_not_make_a_match_on_its_own():
-    """Three examples agree and a fourth is someone else's face (a wrong photo in the folder, say).
+def test_one_odd_example_counts_for_less_the_more_examples_agree():
+    """One example is someone else's face (a wrong photo in the folder, say).
 
     A stranger identical to the odd one would score 1.0 if the closest example counted. Against
-    the average they stay under the cut-off, and a face like the other three still matches.
+    the average it scores far less, and less still the more examples agree: with five agreeing
+    examples it stays under the cut-off, while a face like those five still matches.
     """
-    refs = np.stack([_face(v).embedding for v in ([1, 0, 0], [1, 0.1, 0], [1, 0, 0.1], [0, 1, 0])])
-    stranger, person = similarity([_face([0, 1, 0]), _face([1, 0.05, 0.05])], refs)
-    assert stranger == pytest.approx(0.345, abs=0.001)
-    assert stranger < MATCH_THRESHOLD < person
+    odd = [0, 1, 0]
+    agree = [[1, 0, 0], [1, 0.1, 0], [1, 0, 0.1], [1, 0.1, 0.1], [1, 0.05, 0]]
+    probes = [_face(odd), _face([1, 0.05, 0.05])]
+    stranger_vs_4, _ = similarity(probes, np.stack([_face(v).embedding for v in agree[:3] + [odd]]))
+    stranger_vs_6, person = similarity(probes, np.stack([_face(v).embedding for v in agree + [odd]]))
+    assert stranger_vs_4 == pytest.approx(0.345, abs=0.001)
+    assert stranger_vs_6 == pytest.approx(0.243, abs=0.001)
+    assert stranger_vs_6 < MATCH_THRESHOLD < person
 
 
 def test_similarity_handles_empty_inputs():
@@ -202,3 +208,59 @@ def test_unreadable_raw_is_a_photo_error(fake_rawpy):
     fake.imread = lambda source: (_ for _ in ()).throw(RuntimeError("corrupt"))
     with pytest.raises(PhotoError):
         load_image(io.BytesIO(b"x"), "a.CR2")
+
+
+def test_similarity_transform_recovers_rotation_scale_and_shift():
+    from facefinder.engine import ARCFACE_LANDMARKS, similarity_transform
+
+    angle, scale, shift = np.deg2rad(20), 3.5, np.array([400.0, 250.0])
+    rot = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    photo_points = ARCFACE_LANDMARKS @ (scale * rot).T + shift  # a tilted face, 3.5x template size
+    matrix = similarity_transform(photo_points, ARCFACE_LANDMARKS)
+    mapped = photo_points @ matrix[:, :2].T + matrix[:, 2]
+    assert mapped == pytest.approx(ARCFACE_LANDMARKS, abs=1e-3)
+
+
+@pytest.mark.parametrize("scale", [0.8, 6.0])  # a small face, and a big one that is shrunk first
+def test_align_face_puts_the_landmarks_where_arcface_expects_them(scale):
+    from facefinder.engine import ARCFACE_LANDMARKS, FACE_SIZE, align_face
+
+    angle = np.deg2rad(-15)
+    rot = np.array([[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]])
+    points = ARCFACE_LANDMARKS @ (scale * rot).T + [300, 320]
+    img = np.zeros((1000, 1000, 3), np.uint8)
+    for i, (x, y) in enumerate(points):
+        cv2.circle(img, (round(x), round(y)), max(2, round(3 * scale)), (0, 40 * (i + 2), 255), -1)
+    crop = align_face(img, points)
+    assert crop.shape == (FACE_SIZE, FACE_SIZE, 3)
+    for i, (x, y) in enumerate(ARCFACE_LANDMARKS):
+        # Each dot's colour sits at its template position.
+        assert crop[round(y), round(x), 1] == pytest.approx(40 * (i + 2), abs=25)
+
+
+def test_decode_scrfd_turns_anchor_offsets_into_boxes_and_landmarks():
+    from facefinder.engine import decode_scrfd
+
+    h = w = 64  # stride 8: 8x8 cells, 16: 4x4, 32: 2x2; two anchors per cell
+    outputs = []
+    for stride in (8, 16, 32):
+        n = (h // stride) * (w // stride) * 2
+        outputs.append(np.zeros((n, 1), np.float32))
+    for stride in (8, 16, 32):
+        outputs.append(np.ones(((h // stride) * (w // stride) * 2, 4), np.float32))
+    for stride in (8, 16, 32):
+        outputs.append(np.zeros(((h // stride) * (w // stride) * 2, 10), np.float32))
+    # One confident anchor: stride 16, cell (row 1, column 2), second anchor -> centre (32, 16).
+    idx = (1 * 4 + 2) * 2 + 1
+    outputs[1][idx] = 0.9
+    outputs[4][idx] = [1.0, 0.5, 1.5, 2.0]  # distances to left, top, right, bottom, in strides
+    outputs[7][idx] = [-0.5, 0, 0.5, 0, 0, 0.5, -0.25, 1, 0.25, 1]
+    rows = decode_scrfd(outputs, (h, w), 0.5)
+    assert rows.shape == (1, 15)
+    x, y, bw, bh = rows[0, :4]
+    assert (x, y, bw, bh) == pytest.approx((16, 8, 40, 40))
+    assert rows[0, 4:14] == pytest.approx(np.array([24, 16, 40, 16, 32, 24, 28, 32, 36, 32]))
+    assert rows[0, 14] == pytest.approx(0.9)
+    # Shuffled outputs are told apart by their shapes.
+    assert decode_scrfd(outputs[::-1], (h, w), 0.5) == pytest.approx(rows)
+    assert len(decode_scrfd(outputs, (h, w), 0.95)) == 0

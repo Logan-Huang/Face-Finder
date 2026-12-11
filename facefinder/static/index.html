@@ -235,7 +235,7 @@
         <ul>
           <li>One clear photo works. A few from different angles and lighting find more.</li>
           <li>Pick photos that look like the person in the photos you're searching: recent ones for children, with and without glasses.</li>
-          <li>Group photos are fine. Check that the right face is picked.</li>
+          <li>Group photos are fine. Check that the right face is picked, and that every photo really is this person: one of someone else brings in their photos too.</li>
           <li>Missing some photos? Add one of the missed ones as another example. Getting other people? Slide toward Stricter once the search is done.</li>
           <li>A relative who looks like the person keeps showing up? Add the relative as another person, with photos of their own, and search again. Each face then goes to whoever it looks more like.</li>
         </ul>
@@ -301,7 +301,7 @@
         <div class="strict">
           <label class="sr" for="threshold">How alike a face must be to count as a match</label>
           <span>Looser</span>
-          <input type="range" id="threshold" min="0.20" max="0.60" step="0.01">
+          <input type="range" id="threshold" min="0.15" max="0.60" step="0.01">
           <span>Stricter</span>
           <output id="thresholdOut" title="How alike a face must be to count as a match (0 to 1)"></output>
           <button type="button" class="quiet" id="thresholdReset" hidden>Reset</button>
@@ -344,7 +344,7 @@ const REMEMBER_CHUNK = 500; // photos asked about at once when checking what's a
 const MAX_EXAMPLES = 20; // more than this given for one person is almost surely a folder meant for step 2
 
 const state = {
-  threshold: 0.4, defaultThreshold: 0.4, people: [], photos: [], sources: [], results: [], searched: [], page: [],
+  threshold: 0.3, defaultThreshold: 0.3, people: [], photos: [], sources: [], results: [], searched: [], page: [],
   filter: "p0", limit: PAGE, counts: {}, reading: 0, noPicker: false,
   scanning: false, stopping: false, stale: false, saving: false, outcome: null,
 };
@@ -364,6 +364,7 @@ const listNames = (names) => (names.length < 2 ? names.join("") : `${names.slice
 
 fetch("/api/config").then((r) => r.json()).then((c) => {
   state.threshold = state.defaultThreshold = c.threshold;
+  [$("threshold").min, $("threshold").max] = c.threshold_range;
   syncThreshold();
 });
 

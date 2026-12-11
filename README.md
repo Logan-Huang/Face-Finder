@@ -5,8 +5,10 @@ pile of photos (or whole folders), and it shows you every photo they appear in. 
 you the matches as a `.zip` or copy them into a folder.
 
 **Everything runs on your own computer.** Photos are never uploaded to the internet, to an AI
-company or anywhere else. The only network access is a one-time download of two small public model
-files (~39 MB) from the [OpenCV model zoo](https://github.com/opencv/opencv_zoo).
+company or anywhere else. The only network access is a one-time download of two public face
+models (~190 MB, from Hugging Face). They come from the open-source
+[InsightFace](https://github.com/deepinsight/insightface) project, which offers them for
+non-commercial research use only (see [License](#license)).
 
 Works on macOS, Windows and Linux.
 
@@ -204,8 +206,11 @@ Both ways handle huge collections. They were tested with a single 70,000-photo `
 - **Terminal:** best for very large jobs. It copies matches as it finds them, shows how long is
   left, and with `--csv` it can `--resume` where it stopped.
 
-Time depends on photo size: about 70 ms per 12-megapixel photo on an Apple M-series Mac, so
-70,000 phone photos take roughly 1–1.5 hours.
+Time depends on photo size and on how many faces are in it. On a 4-core cloud server, a
+12-megapixel photo takes about 0.1 s to decode, 0.1 s to find the faces in, and 0.04 s for each
+face. With several faces per photo that is about 2.5 times as long as the models used until
+December 2026, which took about 70 ms per photo on an Apple M-series Mac. So expect very roughly
+0.15–0.2 s per photo on such a Mac, or 3–4 hours for 70,000 phone photos.
 
 ## Tips for good results
 
@@ -214,7 +219,11 @@ There's no training step. The reference photos are just examples to compare agai
 - **1 photo works; 3 to 5 varied ones work better.** The examples are blended into one average
   "faceprint" of the person and every face is compared with that, so photos from different
   angles, years and lighting make it a better likeness. In testing, going from 1 example to 3
-  found 4% more photos of one person and 60% more of another; going on to 10 added 1% and 11%.
+  found 1% more photos of Barack Obama and 21% more of Kanye West, whose photos are mostly hard
+  concert shots, with no more wrong matches.
+- **Check that every example really is the person.** One photo of someone else among the examples
+  pulls in that person's photos too: with three right examples of Kanye West and one of Barack
+  Obama, 140 of Obama's photos matched as Kanye.
 - Use clear, well-lit photos where the face is reasonably large, without sunglasses or masks.
 - Use photos that look like the person in the photos you're searching. Use recent ones for kids,
   and include with and without glasses if they wear them.
@@ -227,29 +236,37 @@ There's no training step. The reference photos are just examples to compare agai
   is in the photos, expect some of their photos among the matches. What works best is to add the
   relative as a second person, with a few example photos of their own: each face then goes to
   whichever of the two it looks more like. The relative's photos get a tab and a download folder
-  of their own, which you can ignore. In testing, that cut a sister's photos among the matches
-  from 48 to 6 (see [Measuring accuracy](#measuring-accuracy)).
+  of their own, which you can ignore. In testing, with Venus Williams as the person, 30 of 49
+  photos of her sister Serena matched; with Serena added as a second person, none did, and all of
+  Venus's own photos were still found (see [Measuring accuracy](#measuring-accuracy)).
 
 ## How it works
 
 | Step | What happens | Model |
 | --- | --- | --- |
 | 1 | Decode the photo and turn it upright using its EXIF rotation | Pillow + pillow-heif, rawpy for camera RAW |
-| 2 | Find every face and its eyes, nose and mouth corners | [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT) |
-| 3 | Straighten each face and turn it into a 128-number "faceprint" | [SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0) |
+| 2 | Find every face and its eyes, nose and mouth corners, on a copy of the photo shrunk to fit 640 × 640 pixels | [SCRFD-10G](https://github.com/deepinsight/insightface/tree/master/detection/scrfd) (InsightFace) |
+| 3 | Straighten each face from the full-size photo and turn it into a 512-number "faceprint" | [ArcFace](https://github.com/deepinsight/insightface/tree/master/recognition/arcface_torch) ResNet-50, trained on WebFace600K (InsightFace) |
 | 4 | Compare each faceprint with the average of the person's examples (cosine similarity, -1 to 1) | NumPy |
 
-A photo **matches** when any face in it scores at or above **0.40** against the average of the
+Both models run through OpenCV's own neural-network module, so nothing else needs installing. They
+are the detector and recogniser of InsightFace's `buffalo_l` set, the one the
+[Immich](https://immich.app) photo server uses, downloaded from Immich's copy on Hugging Face and
+checked against the checksums of InsightFace's own release. [Choosing the
+models](#choosing-the-models) explains why these two.
+
+A photo **matches** when any face in it scores at or above **0.30** against the average of the
 person's example photos. When you look for several people, each face counts only for the person it
 looks most like, so one face can't match two people.
 
-OpenCV suggests 0.363 for SFace. On our labelled test set, 0.40 cut wrong matches from 15 to 2
-while finding 3% fewer photos. See [Measuring accuracy](#measuring-accuracy).
+At 0.30, about 1 in 30,000 pairs of photos of different people match (on Labeled Faces in the
+Wild, below), and the labelled test set had no wrong matches at all. See [Measuring
+accuracy](#measuring-accuracy).
 
 The examples are averaged, rather than counting whichever one a face is closest to, because the
 closest-example rule gives a stranger one more chance to match with every example you add. With
-18 to 20 examples each of three people it made 47, 135 and 184 wrong matches where the average
-made 9, 38 and 113.
+the earlier models and 18 to 20 examples each of three people, it made 47, 135 and 184 wrong
+matches where the average made 9, 38 and 113.
 
 Camera RAW files are read through the full-size JPEG preview the camera stores inside them, which
 is as fast as an ordinary JPEG; RAW files without one are developed at half size instead. RAW
@@ -258,7 +275,9 @@ build for Intel Macs, so RAW files show up as unreadable there. Everything else 
 
 **Limits:** like all face recognition, it struggles with faces that are tiny (back rows of big group
 photos), heavily turned away, blurred, covered or in very dim light, and it mixes up close
-relatives who look alike. Treat results as a strong filter rather than proof.
+relatives who look alike. Most of the photos it misses don't show the face at all: the back of a
+head, a hand signing a bill, a crowd seen from behind. Treat results as a strong filter rather
+than proof.
 
 ## Measuring accuracy
 
@@ -275,19 +294,60 @@ license) and the Labeled Faces in the Wild research dataset. `test-photos/answer
 in each photo. The first lines of `scripts/make_test_photos.py` show how to score a run, or build a
 fresh set.
 
-Latest results at the default cut-off (0.40), searching 3,171 photos with 3 example photos each:
+Latest results at the default cut-off (0.30), searching 3,171 photos with 3 example photos each,
+next to the models the app used until December 2026 (YuNet and SFace, at their cut-off of 0.40):
 
-| Person | Photos of them | Found | Wrong matches among the other photos |
-| --- | --- | --- | --- |
-| Barack Obama | 1,000 | 764 (76%) | 2 of 2,171 |
-| Kanye West | 619 | 81 (13%) | 10 of 2,552 |
+| Person | Photos of them | Found | Wrong matches among the other photos | Before: found | Before: wrong |
+| --- | --- | --- | --- | --- | --- |
+| Barack Obama | 1,000 | 844 (84%) | 0 of 2,171 | 764 (76%) | 2 |
+| Kanye West | 619 | 200 (32%) | 0 of 2,552 | 81 (13%) | 10 |
 
 The two sets measure different things. Obama's is mostly event and press photos, close to a
-typical photo library; most of the photos it missed show him facing away, in profile or far away.
-Kanye's is mostly concert photos: in a sample of 150, 56% had no detectable face at all (stage
-lighting, distance, masks), so it shows where face recognition stops working rather than
-typical accuracy. Searching for both at once gave nearly the same results (8 wrong Kanye matches
-instead of 10); a face only ever counts for the person it looks most like.
+typical photo library. Of the 156 photos it misses, most don't show his face: his back, a hand
+signing a bill, a crowd seen from behind; the rest show him far away or in profile. Kanye's is
+mostly concert photos, with stage lighting, distance and masks. The new face detector finds a face
+in 378 of them where the old one found 236, but many still show none, so this set shows where face
+recognition stops working rather than typical accuracy. Searching for both at once gave the same
+results; a face only ever counts for the person it looks most like.
+
+### Strangers and look-alike relatives: Labeled Faces in the Wild
+
+`scripts/lfw_test.py` runs the app over all 13,233 photos of [Labeled Faces in the
+Wild](https://vis-www.cs.umass.edu/lfw/) (5,749 people, the same download as the test set's) and
+compares every photo with every other: 87 million pairs of photos of different people, and 242,000
+pairs of the same person.
+
+| Cut-off | Pairs of different people that match | Pairs of the same person that match |
+| --- | --- | --- |
+| 0.25 | 1 in 5,000 | 100.0% |
+| **0.30 (default)** | **1 in 30,000** | **99.9%** |
+| 0.35 | 1 in 180,000 | 99.9% |
+| 0.40 | 1 in 520,000 | 99.8% |
+| Before (the SFace recogniser at 0.40) | 1 in 2,500 | 99.8% |
+
+LFW has a few photos filed under two names, which count as different people here, so the real
+rates for strangers are a little lower still. Its photos are mostly clear press photos, so nearly
+every pair of the same person matches; the labelled test set above is the harder test of finding
+someone.
+
+It also does the search the way NIST's 1:N test does (one photo of each of 1,680 people as the
+"gallery", every other photo searched for in it): the right person was the top candidate 99.8% of
+the time, against 99.2% with the SFace recogniser. With the cut-off set so that 0.3% of the 4,069
+people who aren't in the gallery match someone, NIST's headline setting, 0.5% of searches miss the
+right person, against 5.2% with SFace.
+
+And look-alike relatives, with the target's first 3 photos as the examples:
+
+| Examples of | Photos of the relative that match | With SFace at 0.40 | With the relative searched for too |
+| --- | --- | --- | --- |
+| Venus Williams | 30 of 49 of Serena | 42 | 0 |
+| Serena Williams | 8 of 14 of Venus | 11 | 0 |
+| George H. W. Bush | 4 of 527 of George W. | 142 | 0 |
+| George W. Bush | 1 of 9 of Jeb | 9 | 0 |
+
+In every case all of the target's own photos were still found. Sisters who look as alike as the
+Williamses still match, so searching for the relative too (see [Tips](#tips-for-good-results))
+is still the fix.
 
 ### A harder test: five people, two of them with a look-alike sibling
 
@@ -295,7 +355,9 @@ The small set flatters the numbers, so there is a second, larger one: 5,375 phot
 Williams, Prince William and Taylor Swift, with photos of Venus Williams and Prince Harry on their
 own as look-alike relatives. It isn't a download yet; `make_test_photos.py build test-photos-v2`
 builds one like it from Wikimedia Commons (about 3 GB of downloads, and the photos it gets change
-a little over time). At the default cut-off with 3 example photos each:
+a little over time). These results are from **the earlier models** (YuNet and SFace, cut-off 0.40):
+the set couldn't be rebuilt for the switch, because Wikimedia limits how fast photos can be
+downloaded. With 3 example photos each:
 
 | Person | Photos of them | Found | Wrong matches among the other photos | Of those, the sibling |
 | --- | --- | --- | --- | --- |
@@ -327,6 +389,51 @@ uv run python scripts/compare_matching.py test-photos-v2 \
     --relative serena=venus-williams --relative william=prince-harry
 ```
 
+### Choosing the models
+
+[NIST's FRTE 1:N](https://pages.nist.gov/frvt/html/frvt1N.html) is the reference test for finding
+one person among many faces. It scores each system by how many searches miss the right person once
+the cut-off is strict enough that only 0.3% of searches for people who aren't there return anyone.
+The leaders there, from companies such as NEC and Idemia, can't be downloaded. On clear mugshots
+almost every system does well (the median one of about 200 misses 1% of searches); hard photos are
+what separate them. With faces in full profile the best miss 5% and the median one misses 61%, and
+with border photos taken 10 years after the one on file the best miss 0.5% and the median one 27%
+(November 2026 results). So finding people in hard photos without wrong matches, and few misses at a
+strict cut-off, were the yardstick for choosing among models that can be downloaded. Each one below
+ran through OpenCV exactly as the app runs it, with the same 3 example photos per person. "Found" is
+the most photos found at any cut-off that makes no wrong matches, so each is shown at its best:
+
+| Face detector + recogniser | Download | Obama found | Kanye found | LFW searches missed at NIST's setting | Time per face |
+| --- | --- | --- | --- | --- | --- |
+| YuNet + SFace (before) | 39 MB | 750 | 55 | | 5 ms |
+| YuNet + ArcFace R50 | 175 MB | 816 | 109 | | 36 ms |
+| SCRFD-10G + SFace | 56 MB | 795 | 98 | 5.2% | 5 ms |
+| SCRFD-10G + MobileFaceNet | 31 MB | 837 | 149 | | 4 ms |
+| **SCRFD-10G + ArcFace R50 (now)** | **191 MB** | **869** | **215** | **0.5%** | **36 ms** |
+| SCRFD-10G + Glint360K R100 | 278 MB | 862 | 205 | | 69 ms |
+| SCRFD-10G + AdaFace IR-101 | 278 MB | 873 | 234 | 0.6% | 71 ms |
+| SCRFD-10G on a 1280-pixel copy + ArcFace R50 | 191 MB | 862 | 192 | | 36 ms, and 4 times as long to find the faces |
+
+Times are for the recogniser alone on a 4-core cloud server; finding the faces in a photo takes
+another 75 ms there. LFW was run for three recognisers, with the same detector for each.
+
+- **Both halves matter.** SCRFD finds faces YuNet misses (a face in 378 of Kanye's photos, against
+  236) and ArcFace tells people apart far better than SFace; together they beat either alone.
+- **Bigger recognisers didn't pay off.** AdaFace IR-101, trained on 12 million photos, found a few
+  more photos here but missed more searches on LFW and let look-alike siblings match a little more
+  often. Glint360K R100 did worse than R50 on both people. Each takes twice as long per face, and
+  AdaFace has no official ready-to-run file.
+- **Looking harder for faces didn't either.** Detecting on a 1280-pixel copy found a face in 30 more
+  of Kanye's photos, but they were small and blurry and brought wrong matches, so fewer photos were
+  found without any.
+- **MobileFaceNet is the choice if speed matters most**: as fast as SFace, and about halfway
+  between SFace and ArcFace R50 in accuracy.
+- **No help, or worse:** averaging each face with its mirror image, leaving out small or
+  low-confidence faces, and normalising scores against a cohort of other faces (AS-norm). Folding
+  the library faces that score 0.45 or more back into the average (the "grown average" in
+  `scripts/compare_matching.py`) found 2% more of Obama's photos and 13% more of Kanye's at the
+  default cut-off with no wrong matches, so it may be worth adding.
+
 ## Development
 
 ```sh
@@ -338,4 +445,12 @@ checked against SHA-256 hashes before use.
 
 ## License
 
-[MIT](LICENSE)
+The code is [MIT](LICENSE).
+
+The face models it downloads are not covered by that license. They are InsightFace's `buffalo_l`
+models, and InsightFace says its ["pretrained models ... are for non-commercial research
+only"](https://github.com/deepinsight/insightface/tree/master/python-package#license). So don't
+use Face Finder, or these models, in anything commercial without a license from InsightFace; the
+[Immich](https://immich.app) photo server ships the same models for personal photo libraries. The
+models the app used until December 2026 (YuNet, MIT license, and SFace, Apache 2.0) have no such
+limit, at the accuracy shown as "Before" under [Measuring accuracy](#measuring-accuracy).

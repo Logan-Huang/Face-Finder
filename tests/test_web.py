@@ -4,6 +4,7 @@ import re
 import zipfile
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from facefinder.engine import IMAGE_EXTENSIONS, Face, PhotoError
@@ -62,7 +63,8 @@ def test_scan_scores_every_face_against_every_person():
     hit = client.post("/api/scan", data={"file": (_jpeg("red"), "a.jpg"), "people": people}).get_json()
     assert hit["faces"][0]["scores"] == [1.0, 0.0]
     group = client.post("/api/scan", data={"file": (_jpeg("lime"), "b.jpg"), "people": people}).get_json()
-    assert [f["scores"] for f in group["faces"]] == [[0.0, 1.0], [0.6, 0.8]]
+    # Faceprints are kept at half precision, so scores can be off in the fourth decimal.
+    assert [f["scores"] for f in group["faces"]] == [[0.0, 1.0], pytest.approx([0.6, 0.8], abs=1e-3)]
     empty = client.post("/api/scan", data={"file": (_jpeg("blue"), "c.jpg"), "people": people}).get_json()
     assert empty["faces"] == []
     bad = client.post("/api/scan", data={"file": (io.BytesIO(b"x"), "d.jpg"), "people": people}).get_json()
@@ -190,7 +192,8 @@ def test_rescore_gives_what_a_fresh_scan_would_for_new_people():
     assert results["k-blue"]["faces"] == []
     # The second person's two examples blend into one faceprint, (0.8944, 0.4472), and each face is
     # scored against that rather than against the closer example.
-    assert [f["scores"] for f in results["k-lime"]["faces"]] == [[1.0, 0.4472], [0.8, 0.8944]]
+    assert [f["scores"] for f in results["k-lime"]["faces"]] == [
+        [1.0, 0.4472], pytest.approx([0.8, 0.8944], abs=1e-3)]
 
 
 def test_rescore_omits_unknown_keys_and_unreadable_photos():

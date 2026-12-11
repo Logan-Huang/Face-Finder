@@ -19,7 +19,8 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 from waitress import create_server
 
 from .engine import (
-    MATCH_THRESHOLD, Face, FaceEngine, PhotoError, load_image, open_photo, similarity, thumbnail_data_url,
+    MATCH_THRESHOLD, THRESHOLD_RANGE, Face, FaceEngine, PhotoError, load_image, open_photo, similarity,
+    thumbnail_data_url,
 )
 
 STATIC = Path(__file__).parent / "static"
@@ -27,13 +28,16 @@ LOCAL_HOSTS = {"127.0.0.1", "localhost"}
 MAX_REFERENCE_FACES = 12  # a crowd shot offers its 12 largest faces to choose from
 THUMB_SIDE = 480  # default longest side of a preview, in pixels
 THUMB_SIDE_RANGE = (64, 2048)
-MAX_REMEMBERED_PHOTOS = 300_000  # about 1 KB each, so memory stays bounded
+MAX_REMEMBERED_PHOTOS = 300_000  # about 1 KB per face, so memory stays bounded
 
 
 class _Remembered:
     """What it takes to score one photo again without reading it: its shape and each face's box and faceprint."""
 
     def __init__(self, aspect: float, boxes: list[list[float]], faces: list[Face]):
+        # Faceprints are kept at half precision (512 numbers, 1 KB a face). Scores move by well
+        # under 0.001, and a photo is scored from this copy the first time too, so they agree.
+        faces = [Face(f.box, f.confidence, f.embedding.astype(np.float16)) for f in faces]
         self.aspect, self.boxes, self.faces = aspect, boxes, faces
 
 
@@ -78,7 +82,7 @@ def create_app(engine: FaceEngine) -> Flask:
 
     @app.get("/api/config")
     def config():
-        return jsonify(threshold=MATCH_THRESHOLD)
+        return jsonify(threshold=MATCH_THRESHOLD, threshold_range=THRESHOLD_RANGE)
 
     @app.post("/api/reference")
     def reference():

@@ -17,11 +17,11 @@ to the change, kept so it can be re-run on new test sets or with new ideas. The 
   grown average             that average, plus every library face scoring at least a bar against
                             it, averaged together (repeated for some rounds); every face is then
                             scored against the result. Headline setting: bar 0.60, one round.
-A photo is found when its best face scores at least the cut-off (the app's 0.40). As in
+A photo is found when its best face scores at least the cut-off (the app's MATCH_THRESHOLD). As in
 `make_test_photos.py score`, a wrong match is any photo whose answer for that person is "no".
 
 Per person:
-  A  reference photos 1-3 (the published protocol): found / wrong at 0.40, and found with the
+  A  reference photos 1-3 (the published protocol): found / wrong at the cut-off, and found with the
      cut-off moved to allow as many wrong matches as the old rule makes, at most 1, and none
   B  more examples: random sets of k reference photos; a set with only three per person draws
      them from the library's own clear single-face photos instead, and says so
@@ -32,16 +32,18 @@ Per person:
      the person it looks most like. The relative's examples are drawn from their own photos
 then a verdict across all people, worked out from the numbers.
 
-Faceprints are worked out once with the app's own FaceEngine (4 photos at a time, about 90 s per
-3,000 photos) and kept in ~/.cache/face-finder/compare-matching/; a photo is redone only if its
-file changes.
+Faceprints are worked out once with the app's own FaceEngine (4 photos at a time, about 15 minutes
+per 3,000 photos on a 4-core cloud server) and kept in ~/.cache/face-finder/compare-matching/; a
+photo is redone only if its file changes.
 
-Tried in earlier experiments and left out, since none beat the average of the examples: averaging
-each faceprint with its mirror image's (Obama 759 -> 768 found but 4 -> 5 wrong, and fewer found
-at 4 wrong); a looser or stricter face detector (confidence 0.6: Kanye 12 -> 36 wrong; 0.9: Obama
-759 -> 605 found); ignoring or penalising small faces (fewer wrong matches, but fewer found than
-the average finds at the same number of wrong); and adding library faces as extra examples for
-the closest-example rule (Kanye 12 -> 248 wrong at a 0.50 bar).
+Tried in earlier experiments (with the YuNet + SFace models the app used until December 2026) and
+left out, since none beat the average of the examples: averaging each faceprint with its mirror
+image's (Obama 759 -> 768 found but 4 -> 5 wrong, and fewer found at 4 wrong); a looser or stricter
+face detector (confidence 0.6: Kanye 12 -> 36 wrong; 0.9: Obama 759 -> 605 found); ignoring or
+penalising small faces (fewer wrong matches, but fewer found than the average finds at the same
+number of wrong); and adding library faces as extra examples for the closest-example rule (Kanye
+12 -> 248 wrong at a 0.50 bar). With the current models the mirror-image average again made no
+difference, and neither did small-face or detector-confidence gates.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from facefinder.engine import DETECT_MAX_SIDE, IMAGE_EXTENSIONS, MATCH_THRESHOLD, FaceEngine, PhotoError, load_image
+from facefinder.engine import DETECT_SIDE, IMAGE_EXTENSIONS, MATCH_THRESHOLD, FaceEngine, PhotoError, load_image
 from facefinder.models import MODELS
 
 CUTOFF = MATCH_THRESHOLD
@@ -78,8 +80,9 @@ LABEL_ERROR = 0.60  # a "no" photo matching the examples this closely is probabl
 COPY = 0.90  # as in make_test_photos.py: a face this close to an example is the same photo, or a crop
 CACHE = Path.home() / ".cache" / "face-finder" / "compare-matching"
 WORKERS = 4
+DIM = 512  # numbers in one of the app's faceprints
 # Cached faceprints only hold for the same face finder: OpenCV version, detection size, models.
-ENGINE_STAMP = json.dumps([cv2.__version__, DETECT_MAX_SIDE, sorted(m[2] for m in MODELS.values())])
+ENGINE_STAMP = json.dumps([cv2.__version__, DETECT_SIDE, sorted(m[2] for m in MODELS.values())])
 GRID = np.arange(1001) / 1000  # every cut-off the app accepts, to 3 decimals
 
 RULES = ("closest example (old rule)", "average of the examples (the app)",
@@ -105,7 +108,7 @@ def _faces_of(path: str):
     except PhotoError:
         return None
     return (np.array([f.box for f in faces], np.float32).reshape(-1, 4),
-            np.array([f.embedding for f in faces], np.float32).reshape(-1, 128))
+            np.array([f.embedding for f in faces], np.float32).reshape(len(faces), DIM))
 
 
 def faceprints(folder: Path, files: list[str]) -> dict:
@@ -144,7 +147,7 @@ def faceprints(folder: Path, files: list[str]) -> dict:
         tmp, engine=ENGINE_STAMP, names=np.array(files), stamps=np.array([stamps[f] for f in files]),
         readable=np.array([g is not None for g in got]), count=np.array([0 if g is None else len(g[1]) for g in got]),
         box=np.concatenate([g[0] for g in got if g is not None] + [np.zeros((0, 4), np.float32)]),
-        emb=np.concatenate([g[1] for g in got if g is not None] + [np.zeros((0, 128), np.float32)]))
+        emb=np.concatenate([g[1] for g in got if g is not None and len(g[1])] or [np.zeros((0, DIM), np.float32)]))
     os.replace(tmp, path)  # in one step, so an interrupted run can't leave half a cache
     print(f"  saved in {path}", file=sys.stderr)
     return found
@@ -159,7 +162,7 @@ class Library:
         got = [prints.get(p) for p in photos]
         self.counts = np.array([0 if g is None else len(g[1]) for g in got])
         self.n = len(photos)
-        self.emb = np.concatenate([g[1] for g in got if g is not None] + [np.zeros((0, 128), np.float32)])
+        self.emb = np.concatenate([g[1] for g in got if g is not None and len(g[1])] or [np.zeros((0, DIM), np.float32)])
         self.boxes = np.concatenate([g[0] for g in got if g is not None] + [np.zeros((0, 4), np.float32)])
         self.owner = np.repeat(np.arange(self.n), self.counts)
         self.has_face = self.counts > 0
