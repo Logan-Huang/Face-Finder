@@ -1,11 +1,13 @@
 """Face detection, embedding and matching, all on-device via OpenCV.
 
 Pipeline per photo:
-  1. decode (JPEG/PNG/HEIC/...) and apply the EXIF rotation
+  1. decode (JPEG/PNG/HEIC/...) and apply the EXIF rotation. A big JPEG is first decoded at
+     1/2, 1/4 or 1/8 size, just big enough for step 2, which is several times faster
   2. SCRFD finds every face and its 5 landmarks (eyes, nose, mouth corners) on a copy fitted
      into DETECT_SIDE x DETECT_SIDE pixels
-  3. each face is straightened from the full-resolution photo onto ArcFace's 112x112 template,
-     and ArcFace turns it into a 512-number "faceprint" (embedding)
+  3. each face is straightened onto ArcFace's 112x112 template, and ArcFace turns it into a
+     512-number "faceprint" (embedding). A JPEG is decoded again, larger, when a face needs
+     more detail than the reduced copy has (see FaceEngine.find_faces)
   4. a face matches the person when its cosine similarity to the average of their
      reference faceprints is at or above the threshold
 """
@@ -69,6 +71,13 @@ ARCFACE_LANDMARKS = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 
                               [41.5493, 92.3655], [70.7299, 92.2041]], np.float32)
 FACE_SIZE = 112
 EMBED_BATCH = 16  # faces sent through the recognizer at once
+# JPEGs can be decoded at these fractions of their size, for a fraction of the work.
+JPEG_REDUCTIONS = (8, 4, 2)
+# A face is cropped from a reduced decode only if it still covers at least this many photo pixels
+# per pixel of the 112x112 crop. Then the crop is shrunk with area averaging, just as it is from
+# the full-size photo. On 12-megapixel portraits the faceprints stayed at cosine 0.994 on average
+# to the full-size ones, and the labelled test set scored the same (see the README).
+DETAIL_MARGIN = 2.0
 
 # Phone cameras now reach 200 MP; these are the user's own files, so allow them.
 Image.MAX_IMAGE_PIXELS = 400_000_000
@@ -187,10 +196,41 @@ class FaceEngine:
                 embeddings = self._embed([align_face(img, row[4:14].reshape(5, 2)) for row in rows])
         except cv2.error as exc:
             raise PhotoError("face detection failed on this image") from exc
-        return [Face(tuple(float(v) for v in row[:4]), float(row[14]), e) for row, e in zip(rows, embeddings)]
+        return _faces(rows, embeddings)
+
+    def find_faces(self, source: str | Path | BinaryIO, name: str | None = None) -> tuple[np.ndarray, list[Face]]:
+        """Decode a photo and find its faces, reading a big JPEG only as large as its faces need.
+
+        Returns the picture as decoded (upright BGR; the face boxes are in its pixels) and the faces.
+
+        A 12-megapixel JPEG decodes about 5x faster at 1/4 size, which still gives the detector
+        all the pixels it uses. A photo with no faces, or only big ones, is finished from that copy.
+        One with a smaller face is decoded again, as large as that face needs (see DETAIL_MARGIN).
+        Decoding happens outside the engine's lock, so another thread's photo can use the models
+        meanwhile.
+        """
+        photo = _Photo(source, name)
+        img = photo.decode(photo.reduction_for(DETECT_SIDE))
+        try:
+            with self._lock:
+                rows = self._detect(img)
+            if not len(rows):
+                return img, []
+            bigger = photo.reduction_for_faces(img, rows)
+            if bigger is not None:
+                larger = photo.decode(bigger)
+                rows[:, 0:14:2] *= larger.shape[1] / img.shape[1]  # x and widths
+                rows[:, 1:14:2] *= larger.shape[0] / img.shape[0]  # y and heights
+                img = larger
+            crops = [align_face(img, row[4:14].reshape(5, 2)) for row in rows]
+            with self._lock:
+                embeddings = self._embed(crops)
+        except cv2.error as exc:
+            raise PhotoError("face detection failed on this image") from exc
+        return img, _faces(rows, embeddings)
 
     def _detect(self, img: np.ndarray) -> np.ndarray:
-        """Rows of x, y, w, h, 5 landmarks as x,y pairs, confidence; in full-resolution pixels."""
+        """Rows of x, y, w, h, 5 landmarks as x,y pairs, confidence; in the pixels of `img`."""
         h, w = img.shape[:2]
         scale = min(1.0, DETECT_SIDE / max(h, w))
         nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
@@ -216,6 +256,69 @@ class FaceEngine:
         embeddings = np.concatenate(out).astype(np.float32)
         norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
         return embeddings / np.where(norms == 0, 1, norms)
+
+
+def _faces(rows: np.ndarray, embeddings: np.ndarray) -> list[Face]:
+    return [Face(tuple(float(v) for v in row[:4]), float(row[14]), e) for row, e in zip(rows, embeddings)]
+
+
+class _Photo:
+    """One photo's bytes, decodable at full size or, for a JPEG, at 1/2, 1/4 or 1/8 of it."""
+
+    def __init__(self, source: str | Path | BinaryIO, name: str | None = None):
+        if name is None and isinstance(source, (str, Path)):
+            name = str(source)
+        self.name = name
+        try:
+            self.data = Path(source).read_bytes() if isinstance(source, (str, Path)) else source.read()
+        except OSError as exc:
+            raise PhotoError(f"not a readable image ({exc.__class__.__name__})") from exc
+        self.long_side = 0  # of the full-size picture; 0 when it can't be decoded reduced
+        if name is None or Path(name).suffix.lower() not in RAW_EXTENSIONS:
+            try:
+                with Image.open(io.BytesIO(self.data)) as img:
+                    if img.format == "JPEG":
+                        self.long_side = max(img.size)
+            except Exception:
+                pass  # open_photo reports it
+
+    def reduction_for(self, side: int) -> int:
+        """The biggest reduction that keeps the picture's long side at least `side` pixels."""
+        return next((r for r in JPEG_REDUCTIONS if self.long_side // r >= side), 1)
+
+    def reduction_for_faces(self, img: np.ndarray, rows: np.ndarray) -> int | None:
+        """A smaller reduction than `img` was decoded at, if some face there lacks detail; else None."""
+        size = max(img.shape[:2]) / self.long_side if self.long_side else 1.0  # img's size, 1 = full
+        if size >= 1.0:
+            return None
+        # A face scaled by s into the crop has 1/s photo pixels per crop pixel; at `size` * k it
+        # would have k/s. So the picture must be this big for every face to have DETAIL_MARGIN.
+        needed = size * DETAIL_MARGIN * max(crop_scale(row[4:14].reshape(5, 2)) for row in rows)
+        if needed <= size:
+            return None
+        return next((r for r in JPEG_REDUCTIONS if needed <= 1 / r), 1)
+
+    def decode(self, reduction: int) -> np.ndarray:
+        """The photo upright in BGR, at 1/reduction of its size (JPEG only; others decode in full)."""
+        if reduction == 1 or not self.long_side:
+            img = open_photo(io.BytesIO(self.data), self.name)
+        else:
+            try:
+                with Image.open(io.BytesIO(self.data)) as pic:
+                    w, h = pic.size
+                    # Pillow decodes at the biggest reduction that keeps both sides at least this big.
+                    pic.draft("RGB", (max(1, w // reduction), max(1, h // reduction)))
+                    img = ImageOps.exif_transpose(pic).convert("RGB")
+            except Exception as exc:
+                raise PhotoError(f"not a readable image ({exc.__class__.__name__})") from exc
+        return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
+
+
+def crop_scale(landmarks: np.ndarray) -> float:
+    """How much a face is scaled to fit ArcFace's 112x112 crop: 0.25 means shrunk to a quarter
+    (the photo has 4x the detail the crop can hold), 2 means enlarged to twice its size."""
+    matrix = similarity_transform(np.asarray(landmarks, np.float32), ARCFACE_LANDMARKS)
+    return float(np.sqrt(abs(np.linalg.det(matrix[:, :2]))))
 
 
 def decode_scrfd(outputs: list[np.ndarray], canvas_hw: tuple[int, int], min_confidence: float) -> np.ndarray:
@@ -314,6 +417,30 @@ def similarity(faces: list[Face], references: np.ndarray) -> list[float]:
         return [0.0] * len(faces)
     sims = np.stack([f.embedding for f in faces]) @ average_faceprint(references)
     return [float(s) for s in sims]
+
+
+def odd_examples(references: np.ndarray, threshold: float = MATCH_THRESHOLD) -> list[int]:
+    """Example faceprints that don't look like the person's other examples, so may be someone else.
+
+    Each example is scored like a library photo, against the average of the others. The least alike
+    is set aside while it scores below `threshold`, and the rest are checked again. Two examples
+    that don't match each other are both returned: there is no telling which one is wrong.
+
+    On Labeled Faces in the Wild, with 3 examples of a person this flagged a genuine one in 0.2% of
+    random sets, and caught 99.98% of photos of a stranger and 73% of photos of a sibling or parent.
+    One unnoticed photo of someone else can otherwise bring in many of that person's photos.
+    """
+    prints = np.asarray(references, np.float32)
+    rest, odd = list(range(len(prints))), []
+    while len(rest) >= 3:
+        scores = [prints[i] @ average_faceprint(prints[[j for j in rest if j != i]]) for i in rest]
+        worst = int(np.argmin(scores))
+        if scores[worst] >= threshold:
+            break
+        odd.append(rest.pop(worst))
+    if len(rest) == 2 and prints[rest[0]] @ prints[rest[1]] < threshold:
+        odd += rest
+    return sorted(odd)
 
 
 def reference_face(faces: list[Face]) -> Face | None:

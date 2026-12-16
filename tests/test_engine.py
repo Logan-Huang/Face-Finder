@@ -264,3 +264,91 @@ def test_decode_scrfd_turns_anchor_offsets_into_boxes_and_landmarks():
     # Shuffled outputs are told apart by their shapes.
     assert decode_scrfd(outputs[::-1], (h, w), 0.5) == pytest.approx(rows)
     assert len(decode_scrfd(outputs, (h, w), 0.95)) == 0
+
+
+def _stub_engine(face_scale_in_detect_image):
+    """A FaceEngine without models: it 'detects' one face whose landmarks are ArcFace's template
+    enlarged `face_scale_in_detect_image` times, and records the size of every picture it sees."""
+    import threading
+
+    from facefinder.engine import ARCFACE_LANDMARKS, FaceEngine
+
+    eng = FaceEngine.__new__(FaceEngine)
+    eng._lock = threading.Lock()
+    eng.seen = {"detect": [], "embed": 0}
+
+    def detect(img):
+        eng.seen["detect"].append(img.shape[:2])
+        k = face_scale_in_detect_image
+        landmarks = ARCFACE_LANDMARKS * k + 20
+        return np.array([[20, 20, 112 * k, 112 * k, *landmarks.ravel(), 0.9]], np.float32)
+
+    def embed(crops):
+        eng.seen["embed"] += len(crops)
+        return np.tile(np.eye(1, 4, dtype=np.float32), (len(crops), 1))
+
+    eng._detect, eng._embed = detect, embed
+    return eng
+
+
+@pytest.mark.parametrize("face_scale, decoded_again_at", [
+    (3.0, None),  # big face: 3 photo pixels per crop pixel at 1/4 size is detail to spare
+    (1.0, (975, 1300)),  # 1 pixel per crop pixel at 1/4 size: decode again at 1/2 for 2
+    (0.25, (1950, 2600)),  # tiny face: only the full photo has the most detail to offer
+])
+def test_find_faces_decodes_a_big_jpeg_small_and_again_only_as_large_as_a_face_needs(face_scale, decoded_again_at):
+    eng = _stub_engine(face_scale)
+    img, faces = eng.find_faces(io.BytesIO(jpeg_bytes((2600, 1950))))
+    assert eng.seen["detect"] == [(488, 650)]  # 1/4 size: the detector's 640 pixels, and no more
+    assert img.shape[:2] == (decoded_again_at or (488, 650))
+    # The face box is in the pixels of the picture returned.
+    factor = img.shape[1] / 650
+    assert faces[0].box == pytest.approx((20 * factor, 20 * factor, 112 * face_scale * factor, 112 * face_scale * factor),
+                                         rel=0.01)
+    assert eng.seen["embed"] == 1
+
+
+def test_find_faces_decodes_small_photos_and_non_jpegs_once_in_full():
+    for data, fmt in ((jpeg_bytes((1200, 900)), "JPEG"), (None, "PNG")):
+        if data is None:
+            buf = io.BytesIO()
+            Image.new("RGB", (2600, 1950), "red").save(buf, fmt)
+            data = buf.getvalue()
+        eng = _stub_engine(0.25)
+        img, faces = eng.find_faces(io.BytesIO(data))
+        assert eng.seen["detect"] == [img.shape[:2]] and img.shape[1] in (1200, 2600)
+
+
+def test_find_faces_keeps_a_reduced_jpeg_upright():
+    eng = _stub_engine(3.0)
+    img, _ = eng.find_faces(io.BytesIO(jpeg_bytes((2600, 1950), orientation=6)))  # camera held upright
+    assert img.shape[:2] == (650, 488)
+    assert img[10, 244, 2] > 200 and img[-10, 244, 0] > 200  # red half on top, blue below
+
+
+def test_find_faces_rejects_non_images_and_missing_files(tmp_path):
+    eng = _stub_engine(1.0)
+    with pytest.raises(PhotoError):
+        eng.find_faces(io.BytesIO(b"definitely not a photo"))
+    with pytest.raises(PhotoError):
+        eng.find_faces(tmp_path / "gone.jpg")
+
+
+def test_odd_examples_finds_the_one_photo_of_someone_else():
+    from facefinder.engine import odd_examples
+
+    rng = np.random.default_rng(0)
+    person, stranger = rng.normal(size=64), rng.normal(size=64)
+
+    def photo(of, noise=0.8):
+        v = of / np.linalg.norm(of) + rng.normal(size=64) * noise / 8
+        return v / np.linalg.norm(v)
+
+    same = [photo(person) for _ in range(4)]
+    assert odd_examples(np.stack(same)) == []
+    assert odd_examples(np.stack([same[0], photo(stranger), same[1], same[2]])) == [1]
+    # Two strangers among five: both found, one after the other.
+    assert odd_examples(np.stack([photo(stranger), *same[:3], photo(rng.normal(size=64))])) == [0, 4]
+    # With two examples, only that they disagree.
+    assert odd_examples(np.stack([same[0], photo(stranger)])) == [0, 1]
+    assert odd_examples(np.stack(same[:2])) == [] and odd_examples(np.stack(same[:1])) == []

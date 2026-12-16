@@ -10,12 +10,16 @@ import shutil
 import sys
 import time
 import zipfile
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
+from typing import NamedTuple
 
 import numpy as np
 
 from .engine import (
-    MATCH_THRESHOLD, FaceEngine, PhotoError, PhotoRef, list_photos, load_image, reference_face, similarity,
+    MATCH_THRESHOLD, Face, FaceEngine, PhotoError, PhotoRef, list_photos, load_image, odd_examples, reference_face,
+    similarity,
 )
 
 
@@ -55,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
 CSV_HEADER = ["photo", "result", "best_similarity", "faces", "error"]
 PROGRESS_EVERY = 0.5  # seconds between progress updates
+SCAN_THREADS = 2  # photos analysed at once: one is decoded while the other uses the models
 
 
 def _find(args: argparse.Namespace) -> int:
@@ -73,11 +78,15 @@ def _find(args: argparse.Namespace) -> int:
         if face is None:
             print(f"  skipping reference {path}: no face found", file=sys.stderr)
             continue
-        references.append(face.embedding)
+        references.append((path, face.embedding))
     if not references:
         print("No usable face in the reference photo(s).", file=sys.stderr)
         return 1
-    references = np.stack(references)
+    for i in odd_examples(np.stack([e for _, e in references])):
+        print(f"  note: reference {references[i][0]} doesn't look like the other reference photos, so it may be "
+              "someone else. If it is, run again without it: one photo of someone else brings in their photos too.",
+              file=sys.stderr)
+    references = np.stack([e for _, e in references])
 
     def bad_zip(path: Path, exc: Exception) -> None:
         print(f"  skipping {path}: not a readable zip ({exc.__class__.__name__})", file=sys.stderr)
@@ -119,19 +128,9 @@ def _find(args: argparse.Namespace) -> int:
     zips = _ZipReader()
     matches = processed = 0
     try:
-        for ref in photos:
+        for ref, data, faces in _analysed(photos, engine, zips):
             label = ref.label
-            data = None
-            try:
-                if ref.member is None:
-                    img = load_image(ref.path)
-                else:
-                    data = zips.read(ref)
-                    img = load_image(io.BytesIO(data), ref.member)
-                faces = engine.faces(img)
-                row = None
-            except PhotoError as exc:
-                row = (label, "error", "", 0, str(exc))
+            row = (label, "error", "", 0, str(faces)) if isinstance(faces, PhotoError) else None
             if row is None:
                 scores = similarity(faces, references)
                 best = max(scores, default=0.0)
@@ -142,7 +141,7 @@ def _find(args: argparse.Namespace) -> int:
                     progress.clear()
                     print(f"MATCH  {best:.3f}  {label}", flush=True)
                     if args.copy_to:
-                        _copy_match(ref, data, args.copy_to, zips)
+                        _copy_match(ref, data, args.copy_to)
             if writer:
                 writer.writerow(row)
                 out.flush()
@@ -168,6 +167,48 @@ def _find(args: argparse.Namespace) -> int:
     return 0
 
 
+def _analysed(photos: list[PhotoRef], engine: FaceEngine, zips: "_ZipReader"):
+    """Each photo with its member (zip members only) and its faces, or the PhotoError that stopped it.
+
+    SCAN_THREADS photos are analysed at once, so one decodes while another uses the models, and
+    results come back in the photos' order. Zip members are read here, one at a time.
+    """
+    def analyse(ref: PhotoRef, data: _Member | None) -> list[Face] | PhotoError:
+        try:
+            source = ref.path if data is None else io.BytesIO(data.data)
+            return engine.find_faces(source, ref.member)[1]
+        except PhotoError as exc:
+            return exc
+
+    with ThreadPoolExecutor(SCAN_THREADS) as pool:
+        pending: deque = deque()
+        try:
+            for ref in photos:
+                try:
+                    data = zips.read(ref) if ref.member is not None else None
+                    pending.append((ref, data, pool.submit(analyse, ref, data)))
+                except PhotoError as exc:
+                    pending.append((ref, None, exc))
+                while len(pending) > SCAN_THREADS:
+                    yield _result(pending.popleft())
+            while pending:
+                yield _result(pending.popleft())
+        finally:
+            for *_, job in pending:  # stopped early (Ctrl-C): don't start the queued photos
+                if isinstance(job, Future):
+                    job.cancel()
+
+
+def _result(item: tuple) -> tuple:
+    ref, data, job = item
+    return ref, data, job.result() if isinstance(job, Future) else job
+
+
+class _Member(NamedTuple):
+    data: bytes
+    date_time: tuple[int, ...]  # modified time, as the zip records it
+
+
 class _ZipReader:
     """Reads zip members into memory, keeping only the current archive open."""
 
@@ -175,7 +216,7 @@ class _ZipReader:
         self._path: Path | None = None
         self._zf: zipfile.ZipFile | None = None
 
-    def read(self, ref: PhotoRef) -> bytes:
+    def read(self, ref: PhotoRef) -> _Member:
         try:
             if self._path != ref.path:
                 self.close()
@@ -183,15 +224,11 @@ class _ZipReader:
             info = self._zf.getinfo(ref.member)
             if info.flag_bits & 0x1:
                 raise PhotoError("password-protected")
-            return self._zf.read(info)
+            return _Member(self._zf.read(info), info.date_time)
         except PhotoError:
             raise
         except Exception as exc:
             raise PhotoError(f"unreadable zip entry ({exc.__class__.__name__})") from exc
-
-    def date_time(self, ref: PhotoRef) -> tuple[int, ...]:
-        """Modified time of a member of the archive that was just read."""
-        return self._zf.getinfo(ref.member).date_time
 
     def close(self) -> None:
         if self._zf:
@@ -232,14 +269,14 @@ def _eta(seconds: float) -> str:
     return f"about {minutes // 60} h {minutes % 60:02d} min"
 
 
-def _copy_match(ref: PhotoRef, data: bytes | None, folder: Path, zips: _ZipReader) -> None:
-    if ref.member is None:
+def _copy_match(ref: PhotoRef, member: _Member | None, folder: Path) -> None:
+    if member is None:
         shutil.copy2(ref.path, _unique_path(folder / ref.path.name))
         return
     target = _unique_path(folder / PurePosixPath(ref.member).name)
-    target.write_bytes(data)
+    target.write_bytes(member.data)
     try:
-        mtime = time.mktime((*zips.date_time(ref), 0, 0, -1))
+        mtime = time.mktime((*member.date_time, 0, 0, -1))
         os.utime(target, (mtime, mtime))
     except Exception:
         pass  # the copy is what matters; keep the default timestamp

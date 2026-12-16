@@ -206,11 +206,24 @@ Both ways handle huge collections. They were tested with a single 70,000-photo `
 - **Terminal:** best for very large jobs. It copies matches as it finds them, shows how long is
   left, and with `--csv` it can `--resume` where it stopped.
 
-Time depends on photo size and on how many faces are in it. On a 4-core cloud server, a
-12-megapixel photo takes about 0.1 s to decode, 0.1 s to find the faces in, and 0.04 s for each
-face. With several faces per photo that is about 2.5 times as long as the models used until
-December 2026, which took about 70 ms per photo on an Apple M-series Mac. So expect very roughly
-0.15–0.2 s per photo on such a Mac, or 3–4 hours for 70,000 phone photos.
+Time depends on photo size and on how many faces are in it. A big JPEG is first read at a quarter
+of its size, which takes a fifth as long and gives the face finder all it uses; it is read in full
+only when a face in it is too small to recognise well from that copy. Recognising each face takes
+about 0.04 s, which is most of the time in group photos. Per photo, on a 4-core cloud server, with
+12-megapixel JPEGs (test photos enlarged to 4,032 pixels wide):
+
+| Photos | Browser, before → now | Terminal, before → now |
+| --- | --- | --- |
+| No faces (landscapes, food, documents) | 0.14 → 0.10 s | 0.23 → 0.09 s |
+| One large face (portraits, selfies) | 0.19 → 0.14 s | 0.29 → 0.15 s |
+| Groups, about 7 small faces each | 0.42 → 0.39 s | 0.48 → 0.42 s |
+
+"Before" is the December 2026 release. The terminal gained more because it now reads the next photo
+while the current one is being analysed, as the browser already did. The same photos matched
+either way. The models used until December 2026 took about 70 ms per photo on an Apple M-series
+Mac, and the current ones were estimated at 0.15–0.2 s per photo there (3–4 hours for 70,000 phone
+photos). Photos with no faces or large ones should now take less, but that hasn't been timed on a
+Mac.
 
 ## Tips for good results
 
@@ -223,7 +236,10 @@ There's no training step. The reference photos are just examples to compare agai
   concert shots, with no more wrong matches.
 - **Check that every example really is the person.** One photo of someone else among the examples
   pulls in that person's photos too: with three right examples of Kanye West and one of Barack
-  Obama, 140 of Obama's photos matched as Kanye.
+  Obama, 140 of Obama's photos matched as Kanye. So an example that doesn't look like the person's
+  other examples is marked in red on the page (the terminal prints a note). On Labeled Faces in the
+  Wild, with three examples, this caught 99.98% of photos of a stranger and 73% of photos of a
+  sibling or parent, and wrongly marked a real example in 0.2% of tries.
 - Use clear, well-lit photos where the face is reasonably large, without sunglasses or masks.
 - Use photos that look like the person in the photos you're searching. Use recent ones for kids,
   and include with and without glasses if they wear them.
@@ -244,9 +260,9 @@ There's no training step. The reference photos are just examples to compare agai
 
 | Step | What happens | Model |
 | --- | --- | --- |
-| 1 | Decode the photo and turn it upright using its EXIF rotation | Pillow + pillow-heif, rawpy for camera RAW |
+| 1 | Decode the photo and turn it upright using its EXIF rotation. A big JPEG is decoded at 1/2, 1/4 or 1/8 size, just big enough for step 2 | Pillow + pillow-heif, rawpy for camera RAW |
 | 2 | Find every face and its eyes, nose and mouth corners, on a copy of the photo shrunk to fit 640 × 640 pixels | [SCRFD-10G](https://github.com/deepinsight/insightface/tree/master/detection/scrfd) (InsightFace) |
-| 3 | Straighten each face from the full-size photo and turn it into a 512-number "faceprint" | [ArcFace](https://github.com/deepinsight/insightface/tree/master/recognition/arcface_torch) ResNet-50, trained on WebFace600K (InsightFace) |
+| 3 | Straighten each face and turn it into a 512-number "faceprint". If a face is too small in the reduced copy to fill the 112 × 112 crop with detail to spare, the JPEG is decoded again, as large as that face needs | [ArcFace](https://github.com/deepinsight/insightface/tree/master/recognition/arcface_torch) ResNet-50, trained on WebFace600K (InsightFace) |
 | 4 | Compare each faceprint with the average of the person's examples (cosine similarity, -1 to 1) | NumPy |
 
 Both models run through OpenCV's own neural-network module, so nothing else needs installing. They
@@ -299,16 +315,19 @@ next to the models the app used until December 2026 (YuNet and SFace, at their c
 
 | Person | Photos of them | Found | Wrong matches among the other photos | Before: found | Before: wrong |
 | --- | --- | --- | --- | --- | --- |
-| Barack Obama | 1,000 | 844 (84%) | 0 of 2,171 | 764 (76%) | 2 |
-| Kanye West | 619 | 200 (32%) | 0 of 2,552 | 81 (13%) | 10 |
+| Barack Obama | 1,000 | 843 (84%) | 0 of 2,171 | 764 (76%) | 2 |
+| Kanye West | 619 | 199 (32%) | 0 of 2,552 | 81 (13%) | 10 |
 
 The two sets measure different things. Obama's is mostly event and press photos, close to a
-typical photo library. Of the 156 photos it misses, most don't show his face: his back, a hand
+typical photo library. Of the 157 photos it misses, most don't show his face: his back, a hand
 signing a bill, a crowd seen from behind; the rest show him far away or in profile. Kanye's is
 mostly concert photos, with stage lighting, distance and masks. The new face detector finds a face
 in 378 of them where the old one found 236, but many still show none, so this set shows where face
 recognition stops working rather than typical accuracy. Searching for both at once gave the same
-results; a face only ever counts for the person it looks most like.
+results; a face only ever counts for the person it looks most like. Reading big JPEGs at reduced
+size (see [Big libraries](#big-libraries-tens-of-thousands-of-photos)) changed these by one photo
+each, from 844 and 200: faces are found on a copy made a slightly different way, so a few borderline
+scores move a little.
 
 ### Strangers and look-alike relatives: Labeled Faces in the Wild
 
@@ -429,10 +448,19 @@ another 75 ms there. LFW was run for three recognisers, with the same detector f
 - **MobileFaceNet is the choice if speed matters most**: as fast as SFace, and about halfway
   between SFace and ArcFace R50 in accuracy.
 - **No help, or worse:** averaging each face with its mirror image, leaving out small or
-  low-confidence faces, and normalising scores against a cohort of other faces (AS-norm). Folding
-  the library faces that score 0.45 or more back into the average (the "grown average" in
-  `scripts/compare_matching.py`) found 2% more of Obama's photos and 13% more of Kanye's at the
-  default cut-off with no wrong matches, so it may be worth adding.
+  low-confidence faces, and normalising scores against a cohort of other faces (AS-norm).
+- **Measured and left out, for now:**
+  - *Growing the examples from the library.* Folding the library faces that score 0.45 or more
+    back into the average (the "grown average" in `scripts/compare_matching.py`) found 2% more of
+    Obama's photos and 13% more of Kanye's at the default cut-off with no wrong matches, and even
+    shrugged off a wrong example photo. But when only one person is searched it drifts toward a
+    look-alike relative with many photos: on LFW, searching for George H. W. Bush matched 40 of
+    George W. Bush's 530 photos instead of 4, and wrong matches across 158 people rose from 295 to
+    434, nearly all of them family. Photo libraries are full of family, so it isn't used.
+  - *An 8-bit copy of ArcFace* (static quantisation in ONNX Runtime) made faceprints 2.4 times
+    faster on the test server's Intel CPU, but found 1.6% fewer of Obama's photos and 3% fewer of
+    Kanye's without wrong matches, and the speed-up depends on the processor. ONNX Runtime at full
+    precision was twice as slow as OpenCV for ArcFace here, though 1.5 times as fast for SCRFD.
 
 ## Development
 

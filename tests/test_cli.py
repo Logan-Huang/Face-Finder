@@ -7,7 +7,7 @@ import pytest
 from PIL import Image
 
 from facefinder import cli
-from facefinder.engine import Face
+from facefinder.engine import Face, load_image
 
 
 class FakeEngine:
@@ -20,6 +20,10 @@ class FakeEngine:
         if g > 200:
             return [Face((0, 0, 5, 5), 0.99, np.array([0, 1], np.float32))]
         return []
+
+    def find_faces(self, source, name=None):
+        img = load_image(source, name)
+        return img, self.faces(img)
 
 
 def _jpeg(color, size=(32, 24)):
@@ -166,14 +170,12 @@ def test_ctrl_c_stops_cleanly(tmp_path, capsys, monkeypatch):
     folder.mkdir()
     for n in "abc":
         (folder / f"{n}.jpg").write_bytes(_jpeg("red"))
-    calls = []
 
     class Interrupting(FakeEngine):
-        def faces(self, img):
-            calls.append(1)
-            if len(calls) == 3:  # references took one call; stop during the 2nd photo
+        def find_faces(self, source, name=None):
+            if str(source).endswith("b.jpg"):  # stop during the 2nd photo
                 raise KeyboardInterrupt
-            return super().faces(img)
+            return super().find_faces(source, name)
 
     monkeypatch.setattr(cli, "FaceEngine", Interrupting)
     assert _run(tmp_path, folder, "--csv", tmp_path / "out.csv") == 130
@@ -193,3 +195,65 @@ def test_raw_photos_in_a_zip_and_as_reference_are_recognised_by_name(tmp_path, c
     assert "1 of 2 photo(s)" in out.err
     assert len(fake.opened) == 2  # the reference, and the zip member (read from memory, so a stream)
     assert isinstance(fake.opened[0], str) and not isinstance(fake.opened[1], str)
+
+
+def test_photos_analysed_at_once_still_report_in_order(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    folder = tmp_path / "photos"
+    folder.mkdir()
+    for n, color in zip("abcde", ("red", "lime", "red", "blue", "red")):
+        (folder / f"{n}.jpg").write_bytes(_jpeg(color))
+    running, most = set(), [0]
+    lock = threading.Lock()
+
+    class Slow(FakeEngine):
+        def find_faces(self, source, name=None):
+            with lock:
+                running.add(source)
+                most[0] = max(most[0], len(running))
+            time.sleep(0.15 if str(source).endswith("a.jpg") else 0.02)  # the first photo finishes last
+            with lock:
+                running.discard(source)
+            return super().find_faces(source, name)
+
+    monkeypatch.setattr(cli, "FaceEngine", Slow)
+    assert _run(tmp_path, folder, "--csv", tmp_path / "out.csv") == 0
+    rows = _rows(tmp_path / "out.csv")
+    assert [r["photo"].rsplit("/", 1)[-1] for r in rows] == ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]
+    assert [r["result"] for r in rows] == ["match", "no match", "match", "no match", "match"]
+    assert most[0] == cli.SCAN_THREADS
+
+
+def test_copy_from_zip_keeps_its_date_after_the_next_zip_is_opened(tmp_path):
+    import os
+    import time
+
+    first, second = tmp_path / "1.zip", tmp_path / "2.zip"
+    with zipfile.ZipFile(first, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("old.jpg", date_time=(2001, 2, 3, 4, 5, 6)), _jpeg("red"))
+    with zipfile.ZipFile(second, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("new.jpg", date_time=(2020, 1, 1, 0, 0, 0)), _jpeg("red"))
+    _run(tmp_path, first, second, "--copy-to", tmp_path / "found")
+    copied = os.path.getmtime(tmp_path / "found" / "old.jpg")
+    assert time.localtime(copied)[:6] == (2001, 2, 3, 4, 5, 6)
+
+
+def test_a_reference_unlike_the_others_is_pointed_out(tmp_path, capsys, monkeypatch):
+    class Faces(FakeEngine):
+        def faces(self, img):  # red: the person, from three slightly different angles; green: someone else
+            b, g, r = (int(c) for c in img[0, 0])
+            v = [1, 0.1 * (b // 60), 0] if r > 200 else [0, 0, 1]
+            return [Face((0, 0, 9, 9), 0.99, np.array(v, np.float32) / np.linalg.norm(v))]
+
+    monkeypatch.setattr(cli, "FaceEngine", Faces)
+    refs = []
+    for n, color in enumerate(((255, 0, 0), (255, 0, 70), (255, 0, 130), (0, 255, 0))):
+        refs += ["--ref", str(tmp_path / f"r{n}.jpg")]
+        (tmp_path / f"r{n}.jpg").write_bytes(_jpeg(color))
+    (tmp_path / "photos").mkdir()
+    assert cli.main(["find", *refs, str(tmp_path / "photos")]) == 1  # nothing to search; the note comes first
+    err = capsys.readouterr().err
+    assert f"reference {tmp_path / 'r3.jpg'} doesn't look like the other reference photos" in err
+    assert "r0.jpg" not in err and "r1.jpg" not in err and "r2.jpg" not in err
