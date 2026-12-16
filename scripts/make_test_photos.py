@@ -516,7 +516,7 @@ def build(out: Path) -> None:
 
 
 def score(out: Path, args: list[str]) -> None:
-    from facefinder.engine import MATCH_THRESHOLD
+    from facefinder.engine import MATCH_THRESHOLD, THRESHOLD_RANGE
 
     if not (out / "answers.csv").exists():
         sys.exit(f"{out} has no answers.csv: fetch or build a test set there first.")
@@ -524,7 +524,8 @@ def score(out: Path, args: list[str]) -> None:
         reader = csv.DictReader(f)
         people = reader.fieldnames[1:reader.fieldnames.index("source")]  # the set's own target people
         answers = {r["photo"]: r for r in reader}
-    cutoffs = sorted({0.25, 0.30, 0.33, 0.363, 0.40, 0.45, 0.50, MATCH_THRESHOLD})
+    lo, hi = THRESHOLD_RANGE  # the page slider's span, every 0.05
+    cutoffs = sorted({round(lo + 0.05 * i, 2) for i in range(round((hi - lo) / 0.05) + 1)} | {MATCH_THRESHOLD})
     for arg in args:
         person, _, results_csv = arg.partition("=")
         if person not in people or not results_csv:

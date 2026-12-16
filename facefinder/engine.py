@@ -2,9 +2,10 @@
 
 Pipeline per photo:
   1. decode (JPEG/PNG/HEIC/...) and apply the EXIF rotation
-  2. YuNet finds every face and its 5 landmarks (on a downscaled copy, for speed)
-  3. each face is aligned from the full-resolution photo and SFace turns it into a
-     128-number "faceprint" (embedding)
+  2. SCRFD finds every face and its 5 landmarks (eyes, nose, mouth corners) on a copy fitted
+     into DETECT_SIDE x DETECT_SIDE pixels
+  3. each face is straightened from the full-resolution photo onto ArcFace's 112x112 template,
+     and ArcFace turns it into a 512-number "faceprint" (embedding)
   4. a face matches the person when its cosine similarity to the average of their
      reference faceprints is at or above the threshold
 """
@@ -40,9 +41,12 @@ except ImportError:  # camera RAW support is optional
 # OpenCV 5 warns that its new graph engine ignores compute targets; that's harmless noise.
 cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_ERROR)
 
-# Cosine-similarity cut-off. OpenCV suggests 0.363 for SFace; on our labelled test set
-# (scripts/make_test_photos.py) 0.40 cut wrong matches from 15 to 2 while finding 3% fewer photos.
-MATCH_THRESHOLD = 0.40
+# Cosine-similarity cut-off. On Labeled Faces in the Wild (scripts/lfw_test.py) about 1 in 30,000
+# pairs of photos of different people score this much; on the labelled test set
+# (scripts/make_test_photos.py) it made no wrong matches. See "Measuring accuracy" in the README.
+MATCH_THRESHOLD = 0.30
+# The page's Looser-Stricter slider spans this.
+THRESHOLD_RANGE = (0.15, 0.60)
 
 # Camera RAW files (Canon, Nikon, Sony, Adobe DNG, Fujifilm, Olympus, Panasonic, Pentax, Samsung).
 RAW_EXTENSIONS = {
@@ -53,8 +57,18 @@ IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif",
 } | RAW_EXTENSIONS
 
-# Faces are detected on a copy no larger than this; 1600px keeps small faces in group shots.
-DETECT_MAX_SIDE = 1600
+# Faces are detected on a copy that fits in a square this size (photos are never enlarged).
+DETECT_SIDE = 640
+DETECT_CONFIDENCE = 0.5  # SCRFD's own default
+DETECT_OVERLAP = 0.4  # boxes overlapping more than this are one face
+# RAW files are read through their embedded preview when it is at least this big.
+RAW_PREVIEW_MIN_SIDE = 1600
+
+# Where ArcFace expects the eyes, nose tip and mouth corners in its 112x112 input.
+ARCFACE_LANDMARKS = np.array([[38.2946, 51.6963], [73.5318, 51.5014], [56.0252, 71.7366],
+                              [41.5493, 92.3655], [70.7299, 92.2041]], np.float32)
+FACE_SIZE = 112
+EMBED_BATCH = 16  # faces sent through the recognizer at once
 
 # Phone cameras now reach 200 MP; these are the user's own files, so allow them.
 Image.MAX_IMAGE_PIXELS = 400_000_000
@@ -96,7 +110,7 @@ def open_photo(source: str | Path | BinaryIO, name: str | None = None, draft_sid
         name = str(source)
     try:
         if name is not None and Path(name).suffix.lower() in RAW_EXTENSIONS:
-            return _open_raw(source, min(draft_side or DETECT_MAX_SIDE, DETECT_MAX_SIDE), draft_side)
+            return _open_raw(source, min(draft_side or RAW_PREVIEW_MIN_SIDE, RAW_PREVIEW_MIN_SIDE), draft_side)
         with Image.open(source) as img:
             if draft_side:
                 img.draft("RGB", (draft_side, draft_side))
@@ -154,43 +168,132 @@ def _raw_preview(raw, min_side: int, draft_side: int | None = None) -> Image.Ima
 
 
 class FaceEngine:
-    def __init__(self, model_dir: str | Path | None = None, min_confidence: float = 0.8):
+    def __init__(self, model_dir: str | Path | None = None, min_confidence: float = DETECT_CONFIDENCE):
         paths = ensure_models(model_dir)
-        self._detector = cv2.FaceDetectorYN.create(
-            str(paths["detector"]), "", (320, 320), min_confidence, 0.3, 5000
-        )
-        self._recognizer = cv2.FaceRecognizerSF.create(str(paths["recognizer"]), "")
+        self._detector = cv2.dnn.readNetFromONNX(str(paths["detector"]))
+        self._detector_outputs = self._detector.getUnconnectedOutLayersNames()
+        self._recognizer = cv2.dnn.readNetFromONNX(str(paths["recognizer"]))
+        self._min_confidence = min_confidence
         # OpenCV networks hold per-call state, so one photo at a time per engine.
         self._lock = threading.Lock()
 
     def faces(self, img: np.ndarray) -> list[Face]:
         """Find every face in a BGR image and compute its faceprint."""
         try:
-            return self._faces(img)
+            with self._lock:
+                rows = self._detect(img)
+                if not len(rows):
+                    return []
+                embeddings = self._embed([align_face(img, row[4:14].reshape(5, 2)) for row in rows])
         except cv2.error as exc:
             raise PhotoError("face detection failed on this image") from exc
+        return [Face(tuple(float(v) for v in row[:4]), float(row[14]), e) for row, e in zip(rows, embeddings)]
 
-    def _faces(self, img: np.ndarray) -> list[Face]:
+    def _detect(self, img: np.ndarray) -> np.ndarray:
+        """Rows of x, y, w, h, 5 landmarks as x,y pairs, confidence; in full-resolution pixels."""
         h, w = img.shape[:2]
-        scale = min(1.0, DETECT_MAX_SIDE / max(h, w))
-        small = img if scale == 1.0 else cv2.resize(
-            img, (max(1, round(w * scale)), max(1, round(h * scale))), interpolation=cv2.INTER_AREA
-        )
-        with self._lock:
-            self._detector.setInputSize((small.shape[1], small.shape[0]))
-            _, rows = self._detector.detect(small)
-            if rows is None:
-                return []
-            found = []
-            for row in rows:
-                row = row.copy()
-                row[:14] /= scale  # box + landmarks back to full-resolution pixels
-                aligned = self._recognizer.alignCrop(img, row)
-                embedding = self._recognizer.feature(aligned).flatten().astype(np.float32)
-                embedding /= np.linalg.norm(embedding) or 1.0
-                x, y, bw, bh = (float(v) for v in row[:4])
-                found.append(Face((x, y, bw, bh), float(row[14]), embedding))
-            return found
+        scale = min(1.0, DETECT_SIDE / max(h, w))
+        nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+        small = img if scale == 1.0 else cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
+        # The network needs sides that are multiples of 32: pad right and bottom with black.
+        canvas = np.zeros(((nh + 31) // 32 * 32, (nw + 31) // 32 * 32, 3), np.uint8)
+        canvas[:nh, :nw] = small
+        blob = cv2.dnn.blobFromImage(canvas, 1 / 128, (canvas.shape[1], canvas.shape[0]), (127.5,) * 3, swapRB=True)
+        self._detector.setInput(blob)
+        outputs = self._detector.forward(self._detector_outputs)
+        rows = decode_scrfd(outputs, canvas.shape[:2], self._min_confidence)
+        rows[:, :14] /= scale  # back to full-resolution pixels
+        return rows
+
+    def _embed(self, crops: list[np.ndarray]) -> np.ndarray:
+        """Unit-length faceprints of aligned 112x112 BGR face crops."""
+        out = []
+        for i in range(0, len(crops), EMBED_BATCH):
+            blob = cv2.dnn.blobFromImages(crops[i:i + EMBED_BATCH], 1 / 127.5, (FACE_SIZE, FACE_SIZE),
+                                          (127.5,) * 3, swapRB=True)
+            self._recognizer.setInput(blob)
+            out.append(self._recognizer.forward().reshape(len(blob), -1))
+        embeddings = np.concatenate(out).astype(np.float32)
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        return embeddings / np.where(norms == 0, 1, norms)
+
+
+def decode_scrfd(outputs: list[np.ndarray], canvas_hw: tuple[int, int], min_confidence: float) -> np.ndarray:
+    """Turn SCRFD's raw outputs into face rows (x, y, w, h, 10 landmark coordinates, confidence).
+
+    SCRFD predicts at three scales (strides 8, 16, 32 pixels), two anchors per grid cell. For each
+    scale it outputs a confidence per anchor, distances from the anchor to the box's four sides,
+    and offsets of the five landmarks, all in units of the stride. Outputs are told apart by shape.
+    """
+    h, w = canvas_hw
+    by_stride: dict[int, dict[int, np.ndarray]] = {}
+    for out in outputs:
+        out = out.reshape(-1, out.shape[-1])
+        for stride in (8, 16, 32):
+            cells = (h // stride) * (w // stride)
+            if out.shape[0] % cells == 0 and out.shape[0] // cells in (1, 2):
+                by_stride.setdefault(stride, {})[out.shape[1]] = out
+                break
+    boxes, landmarks, scores = [], [], []
+    for stride, parts in by_stride.items():
+        score = parts[1].ravel()
+        keep = np.flatnonzero(score >= min_confidence)
+        if not len(keep):
+            continue
+        gh, gw = h // stride, w // stride
+        anchors = len(score) // (gh * gw)
+        ys, xs = np.mgrid[:gh, :gw]
+        centres = np.repeat(np.stack([xs.ravel(), ys.ravel()], 1) * stride, anchors, axis=0)[keep].astype(np.float32)
+        d = parts[4][keep] * stride
+        boxes.append(np.concatenate([centres - d[:, :2], centres + d[:, 2:]], 1))
+        landmarks.append((parts[10][keep] * stride).reshape(-1, 5, 2) + centres[:, None, :])
+        scores.append(score[keep])
+    if not scores:
+        return np.zeros((0, 15), np.float32)
+    boxes, landmarks, scores = np.concatenate(boxes), np.concatenate(landmarks), np.concatenate(scores)
+    xywh = np.concatenate([boxes[:, :2], boxes[:, 2:] - boxes[:, :2]], 1)
+    keep = np.asarray(cv2.dnn.NMSBoxes(xywh.tolist(), scores.tolist(), min_confidence, DETECT_OVERLAP), int).ravel()
+    keep = keep[np.argsort(-scores[keep])]
+    return np.concatenate([xywh[keep], landmarks[keep].reshape(-1, 10), scores[keep, None]], 1).astype(np.float32)
+
+
+def similarity_transform(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+    """The rotation + uniform scale + shift (2x3 matrix) that best maps points `src` onto `dst`.
+
+    Least squares, as in Umeyama (1991); this is how ArcFace's training faces were aligned.
+    """
+    src, dst = np.asarray(src, np.float64), np.asarray(dst, np.float64)
+    mean_s, mean_d = src.mean(0), dst.mean(0)
+    s, d = src - mean_s, dst - mean_d
+    u, sig, vt = np.linalg.svd(d.T @ s / len(src))
+    flip = np.diag([1.0, -1.0 if np.linalg.det(u) * np.linalg.det(vt) < 0 else 1.0])
+    rotation = u @ flip @ vt
+    scale = (sig * np.diag(flip)).sum() / (s ** 2).sum() * len(src)
+    shift = mean_d - scale * rotation @ mean_s
+    return np.hstack([scale * rotation, shift[:, None]]).astype(np.float32)
+
+
+def align_face(img: np.ndarray, landmarks: np.ndarray) -> np.ndarray:
+    """A 112x112 crop with the face's eyes, nose and mouth where ArcFace expects them.
+
+    A big face is first shrunk with area averaging, since warping straight down from many times
+    the size skips pixels and leaves a grainy, aliased crop.
+    """
+    landmarks = np.asarray(landmarks, np.float32)
+    matrix = similarity_transform(landmarks, ARCFACE_LANDMARKS)
+    scale = float(np.sqrt(abs(np.linalg.det(matrix[:, :2]))))
+    if scale < 0.5:
+        # Shrink just the region around the face to ~1.5x the final size, then warp from that.
+        centre, spread = landmarks.mean(0), np.ptp(landmarks, axis=0).max() * 2.5 + 1
+        x0, y0 = np.maximum(0, np.floor(centre - spread)).astype(int)
+        x1, y1 = np.minimum(img.shape[1::-1], np.ceil(centre + spread)).astype(int)
+        f = scale * 1.5
+        region = img[y0:y1, x0:x1]
+        small = cv2.resize(region, (max(1, round(region.shape[1] * f)), max(1, round(region.shape[0] * f))),
+                           interpolation=cv2.INTER_AREA)
+        landmarks = (landmarks - (x0, y0)) * (small.shape[1] / region.shape[1], small.shape[0] / region.shape[0])
+        img, matrix = small, similarity_transform(landmarks, ARCFACE_LANDMARKS)
+    return cv2.warpAffine(img, matrix, (FACE_SIZE, FACE_SIZE), flags=cv2.INTER_LINEAR, borderValue=0)
 
 
 def average_faceprint(references: np.ndarray) -> np.ndarray:
@@ -203,8 +306,9 @@ def similarity(faces: list[Face], references: np.ndarray) -> list[float]:
     """For each face, its cosine similarity to the average of the reference faceprints.
 
     Scoring a face against whichever example it is closest to gives a stranger one more chance to
-    match with every example added. On the five-person test set, 20 examples of one person made 47
-    wrong matches that way and 9 against their average (scripts/compare_matching.py).
+    match with every example added. On the five-person test set, with the earlier SFace model, 20
+    examples of one person made 47 wrong matches that way and 9 against their average
+    (scripts/compare_matching.py).
     """
     if not faces or len(references) == 0:
         return [0.0] * len(faces)

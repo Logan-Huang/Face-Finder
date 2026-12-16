@@ -1,4 +1,4 @@
-"""Fetch the two ONNX models from the OpenCV model zoo.
+"""Fetch the two ONNX models: a face detector and a face recognizer.
 
 This is the only network access the app ever makes: a one-time *download* of
 public model weights. Photos are never sent anywhere.
@@ -15,21 +15,25 @@ from typing import Callable
 
 import certifi
 
-_ZOO = "https://github.com/opencv/opencv_zoo/raw/main/models"
+# InsightFace's "buffalo_l" models (https://github.com/deepinsight/insightface/releases/tag/v0.7),
+# fetched one file at a time from the copy the Immich photo app keeps on Hugging Face; the checksums
+# are those of the files in InsightFace's own release. InsightFace offers its trained models for
+# non-commercial use: see https://github.com/deepinsight/insightface/tree/master/python-package#license
+_BUFFALO_L = "https://huggingface.co/immich-app/buffalo_l/resolve/main"
 
 # name -> (filename, url, sha256)
 MODELS = {
-    # YuNet face detector (MIT license)
+    # SCRFD-10G face detector (det_10g.onnx)
     "detector": (
-        "face_detection_yunet_2023mar.onnx",
-        f"{_ZOO}/face_detection_yunet/face_detection_yunet_2023mar.onnx",
-        "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        "scrfd_10g.onnx",
+        f"{_BUFFALO_L}/detection/model.onnx",
+        "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91",
     ),
-    # SFace face recognizer (Apache 2.0 license)
+    # ArcFace ResNet-50 face recognizer, trained on WebFace600K (w600k_r50.onnx)
     "recognizer": (
-        "face_recognition_sface_2021dec.onnx",
-        f"{_ZOO}/face_recognition_sface/face_recognition_sface_2021dec.onnx",
-        "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+        "arcface_r50_webface600k.onnx",
+        f"{_BUFFALO_L}/recognition/model.onnx",
+        "4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43",
     ),
 }
 
