@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from facefinder.engine import IMAGE_EXTENSIONS, Face, PhotoError
+from facefinder.engine import IMAGE_EXTENSIONS, Face, PhotoError, load_image
 from facefinder.web import _FaceMemory, _Remembered, create_app
 
 
@@ -24,6 +24,10 @@ class FakeEngine:
             return [Face((0, 0, 5, 5), 0.99, np.array([0, 1], np.float32)),
                     Face((20, 5, 30, 30), 0.99, np.array([0.6, 0.8], np.float32))]
         return []
+
+    def find_faces(self, source, name=None):
+        img = load_image(source, name)
+        return img, self.faces(img)
 
 
 def _jpeg(color, size=(64, 48)):

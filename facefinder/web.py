@@ -115,8 +115,7 @@ def create_app(engine: FaceEngine) -> Flask:
         upload = request.files["file"]
         people = _parse_people(json.loads(request.form["people"]))
         try:
-            img = load_image(upload.stream, upload.filename)
-            faces = engine.faces(img)
+            img, faces = engine.find_faces(upload.stream, upload.filename)
         except PhotoError as exc:
             return jsonify(name=upload.filename, error=str(exc))
         item = _Remembered(_aspect(img), [_box(f, img) for f in faces], faces)

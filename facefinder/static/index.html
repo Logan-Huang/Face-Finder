@@ -94,6 +94,7 @@
   .ref .frame { border-radius: 8px; overflow: hidden; }
   .ref .pick { font-size: 11px; color: var(--muted); margin-top: 3px; line-height: 1.3; }
   .ref .pick.ask { color: var(--text); font-weight: 600; }
+  .ref .odd { font-size: 11px; color: var(--danger); font-weight: 600; margin-top: 3px; line-height: 1.3; }
   .ref.multi .box { cursor: pointer; }
   .ref .box:not(.hit) { border-style: dashed; }
   .round {
@@ -688,6 +689,34 @@ function autoChoose(person, ref) {
   else [ref.chosen, ref.how] = [0, known.length ? "unsure" : "guess"];
 }
 
+// Example photos that don't look like this person's others, so may show someone else: one photo of
+// someone else brings in their photos too. Each example is scored like a library photo, against the
+// average of the others; the least alike is set aside while it scores below the default cut-off, and
+// the rest are checked again. Two that don't match each other are both marked. Same rule as
+// odd_examples in engine.py.
+function oddExamples(person) {
+  const prints = examplesOf(person);
+  const bar = state.defaultThreshold;
+  let rest = prints.map((_, i) => i);
+  const odd = new Set();
+  while (rest.length >= 3) {
+    const scores = rest.map((i) => dot(prints[i], average(rest.filter((j) => j !== i).map((j) => prints[j]))));
+    const low = Math.min(...scores);
+    if (low >= bar) break;
+    const worst = rest[scores.indexOf(low)];
+    odd.add(worst);
+    rest = rest.filter((j) => j !== worst);
+  }
+  if (rest.length === 2 && dot(prints[rest[0]], prints[rest[1]]) < bar) rest.forEach((i) => odd.add(i));
+  return odd;
+}
+
+function average(prints) {
+  const sum = prints[0].map((_, k) => prints.reduce((total, p) => total + p[k], 0));
+  const length = Math.hypot(...sum) || 1;
+  return sum.map((v) => v / length);
+}
+
 const pickNote = {
   guess: (n, name) => `${n} faces. Which one is ${name}? We guessed the biggest:`,
   unsure: (n, name) => `${n} faces, and none look like ${name}'s other photos. Tap the right one, or remove this photo:`,
@@ -696,6 +725,7 @@ const pickNote = {
 };
 
 function renderRefs(person) {
+  const odd = oddExamples(person);
   person.ui.refs.replaceChildren(...person.refs.map((ref, i) => {
     const multi = ref.faces.length > 1;
     const el = make("div", "ref" + (multi ? " multi" : ""));
@@ -726,6 +756,11 @@ function renderRefs(person) {
         chips.append(chip);
       });
       el.append(pick, chips);
+    }
+    if (odd.has(i)) {
+      el.append(make("div", "odd", odd.size === 2 && person.refs.length === 2
+        ? "These two don't look like the same person. Remove the one that isn't " + person.name + "."
+        : "Doesn't look like " + person.name + "'s other photos. Remove it if it's someone else."));
     }
     return el;
   }));
